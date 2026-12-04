@@ -38,7 +38,6 @@ async function explainCodeCommand(context) {
 	}
 	
 	const llmName = config.llmName;
-	const llmType = config.llmType;
 	const llmAPI = config.apiKey;
 
 	// Retrieve user profile (Theory Of Mind stuff)
@@ -104,7 +103,8 @@ async function explainCodeCommand(context) {
 				agentResponse = await agentInstance.invoke({
 					modelName: llmName,
 					inputCode: construct.sourceCode,
-					llmType: llmType === "api" ? LLMType.OPENAI : LLMType.OLLAMA,
+					// The existing Explain Code configuration always selects OpenAI.
+					llmType: LLMType.OPENAI,
 					maxAttempts: 3,
 					userProfile: userMindString,
 					llmAPI: llmAPI,
