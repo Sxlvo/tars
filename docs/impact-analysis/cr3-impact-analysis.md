@@ -1,0 +1,57 @@
+# CR3 - Analisi d’impatto della dashboard di utilizzo
+
+**Progetto** TARS · **Data** 6 dicembre 2026  
+**Attività** [Issue #10](https://github.com/Sxlvo/tars/issues/10) · **Requisiti** [Issue #9](https://github.com/Sxlvo/tars/issues/9)  
+**Versione analizzata** [`master` al commit `7ecb170`](https://github.com/Sxlvo/tars/tree/7ecb170dcade9e5392575dae3ed10e069929d771), con CR1 integrata.
+
+## 1. Obiettivo e punto di partenza
+
+La dashboard deve mostrare le ultime 50 richieste di **Explain Code** e calcolare su queste richieste il riepilogo di esiti, tempi, modelli e utilizzo della cache. Deve inoltre mostrare i grafici dei token di input e output e stimare il costo delle chiamate ai modelli a pagamento, quando consumi e tariffe lo consentono. Lo storico deve essere locale, disponibile dopo il riavvio e azzerabile. I requisiti prevedono un aggiornamento all’apertura. [Requisiti CR3](https://github.com/Sxlvo/tars/issues/9)
+
+Oggi **Explain Code** legge il modello configurato e può elaborare più frammenti per avvio. Per ogni frammento recupera la documentazione RAG, poi cerca una spiegazione nella cache. Se la trova, la riusa. Altrimenti invoca il grafo LangGraph, che esegue il planner e il controllo del JSON. Il comando usa il risultato per aggiungere le decorazioni all’editor. Il flusso non ha uno storico delle richieste. [Explain Code](https://github.com/Sxlvo/tars/blob/7ecb170/src/commands/explainCodeCommand.js#L24-L137) · [Grafo](https://github.com/Sxlvo/tars/blob/7ecb170/src/agent/agent.js#L199-L208)
+
+## 2. Starting Impact Set (SIS)
+
+| Punto di partenza | Motivo |
+| --- | --- |
+| [`src/commands/explainCodeCommand.js`](https://github.com/Sxlvo/tars/blob/7ecb170/src/commands/explainCodeCommand.js#L24) | È il punto in cui iniziare e concludere la rilevazione di una richiesta, contare i frammenti serviti dalla cache e aggregare i risultati. |
+| [`src/agent/agent.js`](https://github.com/Sxlvo/tars/blob/7ecb170/src/agent/agent.js#L12-L25) | Il planner invoca il modello con output strutturato. Qui occorre mantenere disponibili i consumi insieme alle spiegazioni. |
+| [`package.json`](https://github.com/Sxlvo/tars/blob/7ecb170/package.json#L20) e [`extension.js`](https://github.com/Sxlvo/tars/blob/7ecb170/extension.js#L14-L39) | Dichiarano e registrano i comandi VS Code. Qui si aggancia **TARS: Show Usage Dashboard**. |
+
+## 3. Propagazione degli impatti
+
+**Richiesta, durata ed esito.** L’unità da registrare è un avvio di Explain Code con un editor attivo. Si misura il tempo dall’avvio alla conclusione del comando, comprese le elaborazioni di più frammenti. Il modello visualizzato è quello configurato al momento della richiesta, anche se tutti i frammenti arrivano dalla cache. Come regola di conteggio si propone **completata** se il flusso termina e tutti i frammenti sono elaborati, **parzialmente completata** se una parte è elaborata prima di un errore, **fallita** se un errore impedisce di elaborare qualunque frammento. Una risposta valida senza decorazioni, per esempio per codice banale, può comunque essere completata. La durata media usa soltanto le richieste completate. Oggi il `catch` dell’invocazione è seguito da una lettura di `agentResponse` anche quando manca. La rilevazione deve salvare l’esito anche in caso di errore e preservare la semantica della notifica «Task Completed!». Anche gli errori nelle fasi iniziali, prima del ciclo, rientrano nella rilevazione. [Gestione attuale della richiesta](https://github.com/Sxlvo/tars/blob/7ecb170/src/commands/explainCodeCommand.js#L24-L137) · [Notifica finale](https://github.com/Sxlvo/tars/blob/7ecb170/extension.js#L17-L21)
+
+**Cache delle spiegazioni.** Il ramo `getCachedExplanation()` permette di contare un recupero per frammento. Quel frammento aggiunge zero nuove chiamate al modello, zero nuovi token e zero costo API della spiegazione. La cache del provider è un altro caso: se il modello dichiara token di input già in cache, c’è stata una chiamata e quei token possono avere una tariffa dedicata. L’azzeramento della dashboard riguarda lo storico d’uso. Il formato della cache delle spiegazioni può essere mantenuto. [Lettura della cache](https://github.com/Sxlvo/tars/blob/7ecb170/src/commands/explainCodeCommand.js#L90-L119) · [Persistenza delle spiegazioni](https://github.com/Sxlvo/tars/blob/7ecb170/src/utils/cache.js#L30-L55)
+
+**Dal modello al grafo, poi alla dashboard.** Oggi `withStructuredOutput(schema, { strict: true })` consegna al planner il risultato già interpretato. La proposta è mantenere `outputString` e `outputStructure` nel formato attuale e trasportare i soli metadati numerici su un campo dedicato di `agentState`. Explain Code aggrega i consumi delle invocazioni associate ai frammenti della richiesta. Il numero di invocazioni osservate da Explain Code può differire dal numero di tentativi HTTP interni, perché il client ha una politica di retry. Eventuali consumi ottenuti anche quando l’output fallisce vanno associati alla richiesta in corso e contati una sola volta. [Planner](https://github.com/Sxlvo/tars/blob/7ecb170/src/agent/agent.js#L81-L113) · [Stato](https://github.com/Sxlvo/tars/blob/7ecb170/src/agent/agentState.js#L3-L18) · [Retry del client](https://github.com/Sxlvo/tars/blob/7ecb170/src/agent/llmFactory.js#L8-L21)
+
+**Consumi mancanti.** Input e output vanno registrati separatamente quando il provider restituisce il conteggio. Usare un valore esplicito per «non disponibile», distinto da `0`. Il totale da solo non consente di ricostruire il dettaglio. Se un dato manca per alcune invocazioni, mostrare la parte nota come incompleta. Nei grafici, una lacuna o un indicatore dedicato distingue il dato mancante da una barra a zero.
+
+**Tariffe e costi.** Si propone una tabella locale per provider e modello, con valuta, fonte, data e prezzi per milione di token. Per ogni chiamata a pagamento si sommano i costi di input ordinario, input in cache del provider quando disponibile e output. Le categorie comprese nel conteggio base si sottraggono da quel conteggio prima di applicare la propria tariffa, per evitare duplicazioni. Se mancano conteggi o prezzi necessari, la stima per la richiesta non è disponibile. La dashboard somma le stime disponibili sulle ultime 50 richieste e indica il totale come parziale quando mancano stime. Se non ce n’è alcuna, mostra «non disponibile». Per rendere le stime riproducibili, conservare l’identità della tariffa applicata e i prezzi usati. Classificare il modello locale in base al provider configurato, anche quando il client è compatibile con OpenAI. Per i modelli locali la tariffazione API a pagamento non è applicabile e i token disponibili restano visibili. [Tariffe API OpenAI](https://platform.openai.com/pricing/) · [Requisiti CR3](https://github.com/Sxlvo/tars/issues/9)
+
+**Archivio e webview.** Per un massimo di 50 elementi, una chiave dedicata in `context.globalState` è sufficiente per uno storico comune ai progetti nel profilo VS Code, senza abilitare Settings Sync. Ogni voce può contenere data, durata, esito, modello e provider, frammenti da cache, consumi noti e stima. Il messaggio grezzo del modello, il codice, le spiegazioni, i prompt e le credenziali restano fuori dall’archivio. L’archivio deve gestire aggiornamenti ravvicinati e azzeramento senza perdere voci o ripristinare lo storico cancellato. All’apertura, il nuovo comando legge i dati e aggiorna la webview con riepilogo, tabella e grafici a barre. L’azzeramento aggiorna anche la vista. La webview di configurazione offre già un esempio di comunicazione tra pannello ed estensione. [Configurazione esistente](https://github.com/Sxlvo/tars/blob/7ecb170/src/commands/configureTarsCommand.js#L7-L36) · [Persistenza VS Code](https://code.visualstudio.com/api/extension-capabilities/common-capabilities#data-storage) · [Webview VS Code](https://code.visualstudio.com/api/extension-guides/webview#passing-messages-from-an-extension-to-a-webview)
+
+## 4. Evidenze e verifiche previste
+
+Con `@langchain/openai` **0.4.9**, una prova con cinque risposte simulate a livello di `fetch` ha confermato che `includeRaw: true` restituisce `parsed` e `raw`: i conteggi positivi e i token di input in cache sono leggibili in `raw.usage_metadata`. La prova ha anche mostrato due limiti: la conversione perde gli zeri espliciti dei campi principali e una risposta fuori schema può far fallire l’SDK prima che `raw` arrivi al planner. Leggere il solo campo `usage` dal corpo della stessa risposta prima del parsing ha conservato entrambi i dati nella simulazione. Questa è una strada da verificare in implementazione, usando il trasporto configurabile della factory e una raccolta circoscritta a ciascuna invocazione. La prova non ha chiamato API reali. [Versione nel lockfile](https://github.com/Sxlvo/tars/blob/7ecb170/package-lock.json#L3210)
+
+La suite esistente `node --test test/cr1/llm-factory.test.cjs` è passata con le quattro verifiche con mock. Per la CR3 restano da verificare:
+
+- **Flusso e regressione:** nessun editor, più frammenti, sola cache, richiesta mista, errore prima o dopo un frammento elaborato. Lo stesso JSON deve produrre le stesse decorazioni.
+- **Token e costi:** consumi presenti, zero esplicito, valori mancanti, output fuori schema con consumi presenti, token in cache del provider e tariffa assente. Verificare anche la distinzione tra copertura completa e parziale del totale.
+- **Archivio e pannello:** limite di 50 richieste, persistenza dopo il riavvio, azzeramento, operazioni ravvicinate, apertura dalla palette e rappresentazione dei dati mancanti nei grafici. [Test CR1](https://github.com/Sxlvo/tars/blob/7ecb170/test/cr1/llm-factory.test.cjs) · [Test e regressione, issue #7](https://github.com/Sxlvo/tars/issues/7)
+
+## 5. Candidate Impact Set (CIS)
+
+| File o area | Intervento previsto |
+| --- | --- |
+| `package.json`, `extension.js` | Dichiarare e registrare il comando. Verificare la notifica di Explain Code al termine della richiesta. |
+| `src/commands/explainCodeCommand.js` | Rilevare durata, esito, modello, frammenti dalla cache e consumi aggregati. Registrare un solo riepilogo per avvio con editor attivo. |
+| `src/agent/agent.js`, `src/agent/agentState.js` | Restituire i consumi su un campo separato e preservare il formato strutturato usato dall’editor. |
+| `src/agent/llmFactory.js` | Adeguare il trasporto se si adotta la lettura di `usage` prima del parsing. Coordinare l’interfaccia con la [CR2](https://github.com/Sxlvo/tars/issues/2), che interviene sulla stessa factory e sullo stesso flusso. |
+| Nuovo comando dashboard, archivio locale e tabella delle tariffe | Implementare apertura della webview, storico, azzeramento, grafici e stime. |
+| `src/utils/cache.js`, `src/utils/extensionUtils.js`, configurazione del modello, RAG e Theory of Mind | Verificare cache, decorazioni e compatibilità col modello configurato. La dashboard legge il modello attraverso Explain Code. Recupero RAG, embeddings e questionario restano fuori dalla raccolta dei token delle spiegazioni. |
+| `test/cr1/llm-factory.test.cjs` e nuovi test CR3 | Adeguare il mock del modello se cambia il formato della risposta di LangChain e verificare raccolta, costi, persistenza e dashboard. |
+
+Il CIS chiude l’analisi della #10. Il principale effetto a catena è il passaggio dei consumi dal client alla dashboard attraverso planner, stato LangGraph e Explain Code. La sintesi dell’analisi confluirà nel [report finale, issue #8](https://github.com/Sxlvo/tars/issues/8).
