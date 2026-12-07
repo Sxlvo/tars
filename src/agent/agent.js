@@ -4,7 +4,7 @@ const { ChatPromptTemplate } = require("@langchain/core/prompts");
 const { LLMFactory } = require("./llmFactory");
 const { PLANNING_SYSTEM_PROMPT, CRITIQUE_SYSTEM_PROMPT } = require("./agentUtils.js");
 const { doubleBraces, cleanLLMAnswer, formatTemplate, extractUsedConstructs } = require("./agentUtils.js")
-const { agentState } = require("./agentState.js")
+const { agentState, LLMType } = require("./agentState.js")
 const { logger } = require("../utils/logger")
 const vscode = require('vscode');
 const { z } = require('zod')
@@ -19,10 +19,22 @@ async function planner(state) {
         ).describe("A list of code snippets with their descriptions")
     }).describe("An object containing a list of results");
 
-    const client = await LLMFactory.createLLM(state["llmType"], state["modelName"], state["llmAPI"]);
-    const llm = client.withStructuredOutput(schema, {
-        strict: true,
-    });
+    const client = state["endpointUrl"]
+        ? await LLMFactory.createLLM(
+            state["llmType"],
+            state["modelName"],
+            state["llmAPI"],
+            { endpointUrl: state["endpointUrl"] }
+        )
+        : await LLMFactory.createLLM(
+            state["llmType"],
+            state["modelName"],
+            state["llmAPI"]
+        );
+    const isLocal = state["llmType"] === LLMType.LOCAL;
+    const llm = isLocal
+        ? client.withStructuredOutput(schema)
+        : client.withStructuredOutput(schema, { strict: true });
 
     // from all the imports, extract only the ones actually used in the code we are analyzing
     const importedConstructsCode = extractUsedConstructs(state["inputCode"], state["importedConstructs"])
@@ -84,8 +96,24 @@ async function planner(state) {
         const chain = prompt.pipe(llm);
         response = await chain.invoke();
     } catch (error) {
-        vscode.window.showErrorMessage(`Error during Agent execution: ${error} `);
-        throw new Error(error.message);
+        if (isLocal) {
+            try {
+                const rawResponse = await prompt.pipe(client).invoke();
+                const content = typeof rawResponse?.content === "string"
+                    ? rawResponse.content
+                    : JSON.stringify(rawResponse?.content ?? "");
+                const cleaned = cleanLLMAnswer(content).trim();
+                const parsedJson = JSON.parse(cleaned);
+                const normalized = Array.isArray(parsedJson) ? { results: parsedJson } : parsedJson;
+                response = schema.parse(normalized);
+            } catch (fallbackError) {
+                vscode.window.showErrorMessage(`Error during Local Agent execution: ${fallbackError.message || fallbackError}`);
+                throw new Error(fallbackError.message || String(fallbackError));
+            }
+        } else {
+            vscode.window.showErrorMessage(`Error during Agent execution: ${error} `);
+            throw new Error(error.message);
+        }
     }
 
     let responseString = response

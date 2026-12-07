@@ -6,7 +6,7 @@ const vscode = require('vscode');
 const fetch = require('node-fetch');
 
 const LLMFactory = {
-    createLLM: async function (llmType, modelName, apiKey) {
+    createLLM: async function (llmType, modelName, apiKey, options = {}) {
         switch (llmType) {
             // case LLMType.OLLAMA:
             //     return await initializeOllamaModel(modelName);
@@ -19,6 +19,41 @@ const LLMFactory = {
                     maxTokens: 10000,
                     maxRetries: 5
                 });
+
+            case LLMType.LOCAL: {
+                const rawUrl = options?.endpointUrl;
+                if (!rawUrl || typeof rawUrl !== "string" || !rawUrl.trim()) {
+                    throw new Error("Local LLM endpoint URL is required.");
+                }
+                let parsedUrl;
+                try {
+                    parsedUrl = new URL(rawUrl.trim());
+                } catch {
+                    throw new Error(`Invalid local LLM endpoint URL: ${rawUrl}`);
+                }
+                if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+                    throw new Error(`Unsupported protocol for local LLM endpoint: ${parsedUrl.protocol}`);
+                }
+                if (!modelName || typeof modelName !== "string" || !modelName.trim()) {
+                    throw new Error("Local LLM model name is required.");
+                }
+
+                const normalizedBaseUrl = rawUrl.trim().replace(/\/+$/, "");
+                const effectiveApiKey = (apiKey && typeof apiKey === "string" && apiKey.trim())
+                    ? apiKey.trim()
+                    : "local-no-key";
+
+                return new ChatOpenAI({
+                    apiKey: effectiveApiKey,
+                    model: modelName.trim(),
+                    temperature: 0,
+                    maxTokens: 10000,
+                    maxRetries: 2,
+                    configuration: {
+                        baseURL: normalizedBaseUrl
+                    }
+                });
+            }
 
             case LLMType.DEEPSEEK:
                 return new ChatOpenAI({

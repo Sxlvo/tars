@@ -12,6 +12,7 @@ const agentState = Annotation.Root({
     critique: Annotation(),
     modelName: Annotation(),
     llmType: Annotation(),
+    endpointUrl: Annotation(),
     maxAttempts: Annotation(),
     currentAttemptNumber: Annotation(),
     llmAPI: Annotation()
@@ -19,6 +20,7 @@ const agentState = Annotation.Root({
 
 class LLMType {
     static OPENAI = "OpenAIModel";
+    static LOCAL = "LocalModel";
     static HUGGINGFACE = "HuggingFaceModel";
     static OLLAMA = "OllamaModel";
     static DEEPSEEK = "DeepSeek";

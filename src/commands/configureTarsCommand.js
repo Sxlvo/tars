@@ -12,19 +12,30 @@ function configureTars(context) {
         { enableScripts: true }
     );
 
-    panel.webview.html = viewPanel();
+    const existingConfig = getSavedConfig(context);
+    panel.webview.html = viewPanel(existingConfig);
 
     panel.webview.onDidReceiveMessage(
         async (message) => {
             if (message.type === "modelConfig") {
                 const answers = message.value.answers;
+                const provider = answers.find(x => x.question === "Provider")?.answer || "openai";
+                const llmName = answers.find(x => x.question === "LLM")?.answer?.trim() || null;
+                const apiKey = answers.find(x => x.question === "OpenAI API Key")?.answer?.trim() || null;
+                const endpointUrl = answers.find(x => x.question === "Endpoint URL")?.answer?.trim() || null;
 
-                // ✅ convert array → stable object schema
-                const config = {
-                    llmName: answers.find(x => x.question === "LLM")?.answer || null,
-                    llmType: "openai",
-                    apiKey: answers.find(x => x.question === "OpenAI API Key")?.answer || null
-                };
+                const config = provider === "local"
+                    ? {
+                        llmName,
+                        llmType: "local",
+                        endpointUrl,
+                        apiKey
+                    }
+                    : {
+                        llmName,
+                        llmType: "openai",
+                        apiKey
+                    };
 
                 await context.globalState.update("tarsConfiguration", config);
 
@@ -36,14 +47,19 @@ function configureTars(context) {
     );
 }
 
-function viewPanel() {
+function viewPanel(existingConfig = null) {
+    const initialProvider = existingConfig?.llmType === "local" ? "local" : "openai";
+    const initialModel = existingConfig?.llmName || "";
+    const initialEndpoint = existingConfig?.endpointUrl || "http://localhost:11434/v1";
+    const initialApiKey = existingConfig?.apiKey || "";
+
     return `
     <!DOCTYPE html>
-    <html lang="it">
+    <html lang="en">
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Configurazione TARS</title>
+        <title>TARS Configuration</title>
 
         <style>
             body {
@@ -97,6 +113,10 @@ function viewPanel() {
                 color: #bbbbbb;
                 margin-top: 5px;
             }
+
+            .hidden {
+                display: none;
+            }
         </style>
     </head>
 
@@ -104,24 +124,49 @@ function viewPanel() {
         <div class="container">
             <h2>TARS LLM Configuration</h2>
 
-            <label for="llmName">OpenAI Model</label>
-            <select id="llmName">
-                <option value="gpt-4o">GPT-4o</option>
-                <option value="gpt-4.1">GPT-4.1</option>
-                <option value="gpt-4.1-mini">GPT-4.1 Mini</option>
-                <option value="gpt-4-turbo">GPT-4 Turbo</option>
-                <option value="gpt-3.5-turbo">GPT-3.5 Turbo</option>
+            <label for="provider">Provider</label>
+            <select id="provider" onchange="toggleProviderFields()">
+                <option value="openai" ${initialProvider === "openai" ? "selected" : ""}>OpenAI (Cloud)</option>
+                <option value="local" ${initialProvider === "local" ? "selected" : ""}>Local / OpenAI-compatible (Ollama, LM Studio)</option>
             </select>
-
             <div class="description">
-                Select the OpenAI model to use inside TARS.
+                Choose between OpenAI cloud API or a local OpenAI-compatible server.
             </div>
 
-            <label for="apiKey">OpenAI API Key</label>
-            <input type="password" id="apiKey" placeholder="sk-...">
+            <div id="openaiFields" class="${initialProvider === "local" ? "hidden" : ""}">
+                <label for="llmName">OpenAI Model</label>
+                <select id="llmName">
+                    <option value="gpt-4o" ${initialModel === "gpt-4o" ? "selected" : ""}>GPT-4o</option>
+                    <option value="gpt-4.1" ${initialModel === "gpt-4.1" ? "selected" : ""}>GPT-4.1</option>
+                    <option value="gpt-4.1-mini" ${initialModel === "gpt-4.1-mini" ? "selected" : ""}>GPT-4.1 Mini</option>
+                    <option value="gpt-4-turbo" ${initialModel === "gpt-4-turbo" ? "selected" : ""}>GPT-4 Turbo</option>
+                    <option value="gpt-3.5-turbo" ${initialModel === "gpt-3.5-turbo" ? "selected" : ""}>GPT-3.5 Turbo</option>
+                </select>
+                <div class="description">
+                    Select the OpenAI model to use inside TARS.
+                </div>
+            </div>
 
-            <div class="description">
-                Your API key will be stored inside VSCode global state.
+            <div id="localFields" class="${initialProvider === "local" ? "" : "hidden"}">
+                <label for="endpointUrl">Endpoint URL</label>
+                <input type="text" id="endpointUrl" value="${initialEndpoint.replace(/"/g, "&quot;")}" placeholder="http://localhost:11434/v1">
+                <div class="description">
+                    OpenAI-compatible base URL (e.g. Ollama: http://localhost:11434/v1, LM Studio: http://localhost:1234/v1).
+                </div>
+
+                <label for="localModelName">Model Name</label>
+                <input type="text" id="localModelName" value="${initialProvider === "local" ? initialModel.replace(/"/g, "&quot;") : ""}" placeholder="e.g. llama3.2, qwen2.5-coder:7b">
+                <div class="description">
+                    Enter the exact model identifier served by your local runtime.
+                </div>
+            </div>
+
+            <label for="apiKey" id="apiKeyLabel">${initialProvider === "local" ? "API Key (Optional)" : "OpenAI API Key"}</label>
+            <input type="password" id="apiKey" value="${initialApiKey.replace(/"/g, "&quot;")}" placeholder="sk-...">
+            <div class="description" id="apiKeyDesc">
+                ${initialProvider === "local"
+                    ? "Optional for local servers. Leave empty if no authentication is required."
+                    : "Your API key will be stored inside VSCode global state."}
             </div>
 
             <button onclick="submitConfig()">Save configuration</button>
@@ -130,10 +175,58 @@ function viewPanel() {
         <script>
             const vscode = acquireVsCodeApi();
 
+            function toggleProviderFields() {
+                const provider = document.getElementById("provider").value;
+                const openaiFields = document.getElementById("openaiFields");
+                const localFields = document.getElementById("localFields");
+                const apiKeyLabel = document.getElementById("apiKeyLabel");
+                const apiKeyDesc = document.getElementById("apiKeyDesc");
+
+                if (provider === "local") {
+                    openaiFields.classList.add("hidden");
+                    localFields.classList.remove("hidden");
+                    apiKeyLabel.textContent = "API Key (Optional)";
+                    apiKeyDesc.textContent = "Optional for local servers. Leave empty if no authentication is required.";
+                } else {
+                    openaiFields.classList.remove("hidden");
+                    localFields.classList.add("hidden");
+                    apiKeyLabel.textContent = "OpenAI API Key";
+                    apiKeyDesc.textContent = "Your API key will be stored inside VSCode global state.";
+                }
+            }
+
             function submitConfig() {
-                const llmName = document.getElementById("llmName").value;
+                const provider = document.getElementById("provider").value;
                 const apiKey = document.getElementById("apiKey").value;
 
+                if (provider === "local") {
+                    const endpointUrl = document.getElementById("endpointUrl").value.trim();
+                    const localModelName = document.getElementById("localModelName").value.trim();
+
+                    if (!endpointUrl) {
+                        alert("Please insert the local Endpoint URL.");
+                        return;
+                    }
+                    if (!localModelName) {
+                        alert("Please insert the local Model Name.");
+                        return;
+                    }
+
+                    vscode.postMessage({
+                        type: "modelConfig",
+                        value: {
+                            answers: [
+                                { question: "Provider", answer: "local" },
+                                { question: "Endpoint URL", answer: endpointUrl },
+                                { question: "LLM", answer: localModelName },
+                                { question: "OpenAI API Key", answer: apiKey }
+                            ]
+                        }
+                    });
+                    return;
+                }
+
+                const llmName = document.getElementById("llmName").value;
                 if (!apiKey || apiKey.trim() === "") {
                     alert("Please insert your OpenAI API Key.");
                     return;
@@ -143,6 +236,7 @@ function viewPanel() {
                     type: "modelConfig",
                     value: {
                         answers: [
+                            { question: "Provider", answer: "openai" },
                             { question: "LLM", answer: llmName },
                             { question: "OpenAI API Key", answer: apiKey }
                         ]
@@ -184,7 +278,8 @@ function showConfig(context) {
     const configString = [
         `- LLM: ${config.llmName ?? "not set"}`,
         `- Type: ${config.llmType ?? "not set"}`,
-        `- OpenAI API: ${config.apiKey ? "******" : "not set"}`
+        ...(config.endpointUrl ? [`- Endpoint: ${config.endpointUrl}`] : []),
+        `- API Key: ${config.apiKey ? "******" : "not set"}`
     ].join("\n");
 
     console.log(configString);

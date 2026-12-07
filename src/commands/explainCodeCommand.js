@@ -38,6 +38,8 @@ async function explainCodeCommand(context) {
 	}
 	
 	const llmName = config.llmName;
+	const resolvedLLMType = config.llmType === "local" ? LLMType.LOCAL : LLMType.OPENAI;
+	const endpointUrl = resolvedLLMType === LLMType.LOCAL ? (config.endpointUrl || null) : null;
 	const llmAPI = config.apiKey;
 
 	// Retrieve user profile (Theory Of Mind stuff)
@@ -92,7 +94,9 @@ async function explainCodeCommand(context) {
 		const documentation = await retrieve(construct.name)
 		const contentString = documentation.map(doc => doc[0].pageContent).join('\n\n\n');
 		console.log(`\n\n documentation = ${contentString}`)
-		const cached = getCachedExplanation(construct.sourceCode + userMindString);
+		const normalizedEndpoint = endpointUrl ? endpointUrl.trim().replace(/\/+$/, "") : "default";
+		const cacheKey = `${construct.sourceCode}${userMindString}|${resolvedLLMType}|${normalizedEndpoint}|${llmName}`;
+		const cached = getCachedExplanation(cacheKey);
 		let outputList;
 		if (cached) {
 			outputList = normalizeOutputStructure(cached);
@@ -103,8 +107,8 @@ async function explainCodeCommand(context) {
 				agentResponse = await agentInstance.invoke({
 					modelName: llmName,
 					inputCode: construct.sourceCode,
-					// The existing Explain Code configuration always selects OpenAI.
-					llmType: LLMType.OPENAI,
+					llmType: resolvedLLMType,
+					endpointUrl: endpointUrl,
 					maxAttempts: 3,
 					userProfile: userMindString,
 					llmAPI: llmAPI,
@@ -113,9 +117,15 @@ async function explainCodeCommand(context) {
 				});
 			} catch (error) {
 				console.error("Error during agent invocation:", error);
+				vscode.window.showErrorMessage(`TARS failed to generate explanation: ${error.message || error}`);
+				return;
+			}
+			if (!agentResponse || !agentResponse["outputStructure"]) {
+				vscode.window.showErrorMessage("TARS received an empty response from the model.");
+				return;
 			}
 			outputList = normalizeOutputStructure(agentResponse["outputStructure"]);
-			storeExplanation(construct.sourceCode + userMindString, outputList);
+			storeExplanation(cacheKey, outputList);
 		}
 
 
