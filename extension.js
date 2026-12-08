@@ -16,8 +16,10 @@ function activate(context) {
 	const commands = [
 		{
 			name: 'tars.explain-code', callback: async () => {
-				await explainCodeCommand(context);
-				vscode.window.showInformationMessage("Task Completed!");
+				const completed = await explainCodeCommand(context);
+				if (completed) {
+					vscode.window.showInformationMessage("Task Completed!");
+				}
 			}
 		},
 		{ name: 'tars.flush', callback: () => flushUserMind(context) },
