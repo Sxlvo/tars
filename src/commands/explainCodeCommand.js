@@ -12,14 +12,23 @@ const { runTomQuiz } = require("./tomCommand.js")
 const { configureTars, validateConfigurationInput } = require("./configureTarsCommand.js")
 const { toggleDecorations } = require("./toggleDecorationsCommand.js")
 const { retrieve } = require("../vectorDB/vectorRetriever")
-const path = require("path")
+
+function getMatchingExplanations(explanations, sourceCode) {
+	const normalizeWhitespace = text => text.replace(/\s+/g, ' ').trim();
+	const normalizedSource = normalizeWhitespace(sourceCode);
+	return explanations.filter(element =>
+		typeof element?.text === "string" && element.text.trim().length > 0
+		&& typeof element.description === "string"
+		&& normalizedSource.includes(normalizeWhitespace(element.text))
+	);
+}
 
 /**
  * Analyzes the active code editor and generates contextual explanations for 
  * relevant code constructs using a language model agent, while adapting 
  * the explanations based on the user's mental state (Theory of Mind).
  * @param {vscode.ExtensionContext} context - The VSCode extension context used to access global state and user profile.
- * @returns {Promise<boolean>} A promise that resolves to true if explanations were generated, false otherwise.
+ * @returns {Promise<boolean>} A promise that resolves to true if all requested fragments were explained, false otherwise.
  */
 async function explainCodeCommand(context) {
 	const editor = vscode.window.activeTextEditor;
@@ -142,6 +151,7 @@ async function explainCodeCommand(context) {
 	// invoke agent for each construct found
 	vscode.window.showInformationMessage("Starting Agent...")
 	let elementIndex = 0;
+	let completed = true;
 	for (const construct of targets) {
 		// qui stampa il construct name
 		const documentation = await retrieve(construct.name)
@@ -149,12 +159,11 @@ async function explainCodeCommand(context) {
 		console.log(`\n\n documentation = ${contentString}`)
 		const normalizedEndpoint = endpointUrl ? endpointUrl.trim().replace(/\/+$/, "") : "default";
 		const cacheKey = `${construct.sourceCode}${userMindString}|${resolvedLLMType}|${normalizedEndpoint}|${llmName}`;
-		const cached = getCachedExplanation(cacheKey);
-		let outputList;
-		if (cached) {
-			outputList = normalizeOutputStructure(cached);
-		}
-		else {
+		const cached = normalizeOutputStructure(getCachedExplanation(cacheKey));
+		const cacheHit = cached.length > 0
+			&& getMatchingExplanations(cached, document.getText(construct.range)).length === cached.length;
+		let outputList = cached;
+		if (!cacheHit) {
 			let agentResponse;
 			try {
 				agentResponse = await agentInstance.invoke({
@@ -178,58 +187,31 @@ async function explainCodeCommand(context) {
 				return false;
 			}
 			outputList = normalizeOutputStructure(agentResponse["outputStructure"]);
-			const hasUsableEntries = outputList.length > 0 && outputList.every(
-				item => item && typeof item.text === "string" && item.text.trim().length > 0
-			);
-			if (!hasUsableEntries) {
-				vscode.window.showErrorMessage("TARS received an unusable response from the model.");
-				return false;
-			}
-			storeExplanation(cacheKey, outputList);
 		}
 
+		const matching = cacheHit ? outputList : getMatchingExplanations(outputList, document.getText(construct.range));
+		if (matching.length === 0) {
+			vscode.window.showErrorMessage("TARS received an unusable response: no explanation matches the code.");
+			completed = false;
+			continue;
+		}
+		if (matching.length !== outputList.length) {
+			vscode.window.showWarningMessage("TARS could only match part of the model's response to the code.");
+			completed = false;
+		} else if (!cacheHit) {
+			storeExplanation(cacheKey, matching);
+		}
 
-		// show decorations in editor
-		for (const element of outputList) {
+		for (const element of matching) {
 			elementIndex += 1;
-			const matchText = element["text"];
-			const rawText = document.getText(construct.range).replace(/\s+/g, ' ').trim();
-			const matchClean = matchText.replace(/\s+/g, ' ').trim();
-
-			if (rawText.includes(matchClean)) {
-				// "No exp" is the response that the LLM gives if it has no a meaningful explanation for the input code.
-				// in that case we must not show the explanation
-				if (element["description"] === "No exp") {
-					element["description"] = "   "
-				}
-				// The decorations returned by decorateExplanation are applied and stored in the shared extension state.
-				// This enables toggling, clearing, or reapplying.
-				extensionState.decorations.push(...decorateExplanation(editor, document, element, elementIndex, matchText));
-				extensionState.decorationsVisible = true;
-			}
-			else {
-				// Just for debug purpose
-				vscode.window.showInformationMessage(
-					`❌ No match found.\n` +
-					`Element text: ${element["text"]}\n` +
-					`Range: from line ${construct.range.start.line} to ${construct.range.end.line}\n` +
-					`Text in document: ${document.getText(construct.range)}`
-				);
-
-				console.log(
-					`--❌ No match found:
-					• Element text    : ${element["text"]}
-					• Range           : from line ${construct.range.start.line} to ${construct.range.end.line}
-					• Text in document:
-  					${document.getText(construct.range)}`
-				);
-
-
-			}
+			// A model can mark trivial code as having no visible explanation.
+			const explanation = element.description === "No exp" ? { ...element, description: "   " } : element;
+			extensionState.decorations.push(...decorateExplanation(editor, document, explanation, elementIndex, element.text));
+			extensionState.decorationsVisible = true;
 		}
 	}
 
-	return true;
+	return completed;
 }
 
 module.exports = { explainCodeCommand };

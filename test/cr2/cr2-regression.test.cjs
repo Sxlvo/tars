@@ -471,4 +471,67 @@ test('CR2 regression: provider credentials, validation, first launch, and outcom
         assert.equal(decorations.length, 1);
         assert.equal(cache.size, 1);
     });
+
+    await t.test('rejects an unrelated explanation and replaces an unusable entry from the old cache', async () => {
+        resetSpies();
+        activeTextEditor = createEditor();
+        const context = createContext({
+            tarsConfiguration: {
+                llmName: 'qwen2.5-coder:3b',
+                llmType: 'local',
+                endpointUrl: 'http://localhost:11434/v1',
+                localApiKey: null
+            },
+            userMind: {}
+        });
+        activate(context);
+        const explainCmd = registeredCommands.get('tars.explain-code');
+        const unrelated = { text: 'const unknown = 42;', description: 'Unrelated code.' };
+        mockInvokeBehavior = async schema => schema.parse({ results: [unrelated] });
+
+        await explainCmd();
+
+        assert.ok(errorMessages.some(message => message.includes('no explanation matches the code')));
+        assert.ok(!infoMessages.includes('Task Completed!'));
+        assert.equal(decorations.length, 0);
+        assert.equal(cache.size, 0);
+
+        mockInvokeBehavior = async schema => schema.parse({ results: [explanation] });
+        await explainCmd();
+        assert.equal(createLLM.mock.callCount(), 2);
+        assert.equal(cache.size, 1);
+        assert.ok(infoMessages.includes('Task Completed!'));
+
+        const [cacheKey] = cache.keys();
+        cache.set(cacheKey, [unrelated]);
+        await explainCmd();
+        assert.equal(createLLM.mock.callCount(), 3);
+        assert.deepEqual(cache.get(cacheKey), [explanation]);
+    });
+
+    await t.test('shows matching explanations from a partial response and skips caching it', async () => {
+        resetSpies();
+        activeTextEditor = createEditor();
+        const context = createContext({
+            tarsConfiguration: {
+                llmName: 'qwen2.5-coder:3b',
+                llmType: 'local',
+                endpointUrl: 'http://localhost:11434/v1',
+                localApiKey: null
+            },
+            userMind: {}
+        });
+        activate(context);
+        mockInvokeBehavior = async schema => schema.parse({
+            results: [explanation, { text: 'const unknown = 42;', description: 'Unrelated code.' }]
+        });
+
+        await registeredCommands.get('tars.explain-code')();
+
+        assert.equal(decorations.length, 1);
+        assert.ok(warningCalls.some(({ msg }) => msg.includes('part of the model')));
+        assert.ok(!infoMessages.includes('Task Completed!'));
+        assert.equal(cache.size, 0);
+    });
+
 });

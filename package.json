@@ -80,7 +80,8 @@
     "package": "node esbuild.js --production",
     "lint": "eslint .",
     "pretest": "npm run lint",
-    "test": "vscode-test"
+    "test": "node --test test/baseline/baseline.test.js test/cr1/llm-factory.test.cjs test/cr2/local-llm.test.cjs test/cr2/cr2-regression.test.cjs",
+    "test:vscode": "vscode-test"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",

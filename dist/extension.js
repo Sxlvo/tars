@@ -87530,7 +87530,13 @@ var require_explainCodeCommand = __commonJS({
     var { configureTars: configureTars2, validateConfigurationInput } = require_configureTarsCommand();
     var { toggleDecorations: toggleDecorations2 } = require_toggleDecorationsCommand();
     var { retrieve: retrieve2 } = require_vectorRetriever();
-    var path = require("path");
+    function getMatchingExplanations(explanations, sourceCode) {
+      const normalizeWhitespace = (text) => text.replace(/\s+/g, " ").trim();
+      const normalizedSource = normalizeWhitespace(sourceCode);
+      return explanations.filter(
+        (element) => typeof element?.text === "string" && element.text.trim().length > 0 && typeof element.description === "string" && normalizedSource.includes(normalizeWhitespace(element.text))
+      );
+    }
     async function explainCodeCommand2(context) {
       const editor = vscode2.window.activeTextEditor;
       if (!editor) {
@@ -87632,6 +87638,7 @@ var require_explainCodeCommand = __commonJS({
       const importedConstructs = await extractImportedConstructs(document2);
       vscode2.window.showInformationMessage("Starting Agent...");
       let elementIndex = 0;
+      let completed = true;
       for (const construct of targets) {
         const documentation = await retrieve2(construct.name);
         const contentString = documentation.map((doc) => doc[0].pageContent).join("\n\n\n");
@@ -87640,11 +87647,10 @@ var require_explainCodeCommand = __commonJS({
  documentation = ${contentString}`);
         const normalizedEndpoint = endpointUrl ? endpointUrl.trim().replace(/\/+$/, "") : "default";
         const cacheKey = `${construct.sourceCode}${userMindString}|${resolvedLLMType}|${normalizedEndpoint}|${llmName}`;
-        const cached = getCachedExplanation(cacheKey);
-        let outputList;
-        if (cached) {
-          outputList = normalizeOutputStructure(cached);
-        } else {
+        const cached = normalizeOutputStructure(getCachedExplanation(cacheKey));
+        const cacheHit = cached.length > 0 && getMatchingExplanations(cached, document2.getText(construct.range)).length === cached.length;
+        let outputList = cached;
+        if (!cacheHit) {
           let agentResponse;
           try {
             agentResponse = await agentInstance.invoke({
@@ -87668,44 +87674,27 @@ var require_explainCodeCommand = __commonJS({
             return false;
           }
           outputList = normalizeOutputStructure(agentResponse["outputStructure"]);
-          const hasUsableEntries = outputList.length > 0 && outputList.every(
-            (item) => item && typeof item.text === "string" && item.text.trim().length > 0
-          );
-          if (!hasUsableEntries) {
-            vscode2.window.showErrorMessage("TARS received an unusable response from the model.");
-            return false;
-          }
-          storeExplanation(cacheKey, outputList);
         }
-        for (const element of outputList) {
+        const matching = cacheHit ? outputList : getMatchingExplanations(outputList, document2.getText(construct.range));
+        if (matching.length === 0) {
+          vscode2.window.showErrorMessage("TARS received an unusable response: no explanation matches the code.");
+          completed = false;
+          continue;
+        }
+        if (matching.length !== outputList.length) {
+          vscode2.window.showWarningMessage("TARS could only match part of the model's response to the code.");
+          completed = false;
+        } else if (!cacheHit) {
+          storeExplanation(cacheKey, matching);
+        }
+        for (const element of matching) {
           elementIndex += 1;
-          const matchText = element["text"];
-          const rawText = document2.getText(construct.range).replace(/\s+/g, " ").trim();
-          const matchClean = matchText.replace(/\s+/g, " ").trim();
-          if (rawText.includes(matchClean)) {
-            if (element["description"] === "No exp") {
-              element["description"] = "   ";
-            }
-            extensionState.decorations.push(...decorateExplanation(editor, document2, element, elementIndex, matchText));
-            extensionState.decorationsVisible = true;
-          } else {
-            vscode2.window.showInformationMessage(
-              `\u274C No match found.
-Element text: ${element["text"]}
-Range: from line ${construct.range.start.line} to ${construct.range.end.line}
-Text in document: ${document2.getText(construct.range)}`
-            );
-            console.log(
-              `--\u274C No match found:
-					\u2022 Element text    : ${element["text"]}
-					\u2022 Range           : from line ${construct.range.start.line} to ${construct.range.end.line}
-					\u2022 Text in document:
-  					${document2.getText(construct.range)}`
-            );
-          }
+          const explanation = element.description === "No exp" ? { ...element, description: "   " } : element;
+          extensionState.decorations.push(...decorateExplanation(editor, document2, explanation, elementIndex, element.text));
+          extensionState.decorationsVisible = true;
         }
       }
-      return true;
+      return completed;
     }
     module2.exports = { explainCodeCommand: explainCodeCommand2 };
   }

@@ -1,6 +1,6 @@
 import globals from "globals";
 
-export default [{
+export default [{ ignores: ["dist/"] }, {
     files: ["**/*.js"],
     languageOptions: {
         globals: {
