@@ -1,123 +1,129 @@
 # 🧠 TARS — Intelligent Code Explanations for VS Code
 
-**TARS** is a Visual Studio Code extension that provides real-time, developer-personalized explanations of your code, powered by **LLM Agents** built with [LangGraph](https://www.langgraph.dev/).
+**TARS** is a Visual Studio Code extension that provides developer-personalized, inline explanations of your code, powered by **LLM Agents** built with [LangGraph](https://www.langgraph.dev/).
 
-It integrates cutting-edge concepts like **Self-Refinement**, **Theory of Mind**, and **Perspective Taking**, allowing you to receive **accurate, personalized, and visually contextualized explanations** — via API-powered cloud models.
-
----
-
-## ✨ Features
-
-- ⚙️ **Real-Time Code Explanation**  
-  Automatically analyzes and explains functions, classes, and logical blocks in natural language.
-
-- 🧠 **Theory of Mind + Perspective Taking**  
-  TARS adapts its explanations to your **experience level, goals, and preferences**. This includes a form of **Perspective Taking**, where the agent reasons based on your mental profile to communicate effectively.
-
-- 🔁 **Self-Refinement Mechanism**  
-  Before giving you an answer, the agent refines its own output using LangGraph’s stateful multi-step reasoning.
-
-- 🖼️ **Visual Inline Explanations**  
-  Explanations appear next to the code as editor decorations, making them intuitive and non-intrusive.
+It combines **Theory of Mind (Perspective Taking)**, optional **RAG documentation retrieval**, flexible **Cloud & Local OpenAI-compatible LLM backends**, and a **Local Usage Statistics Dashboard** so you can understand code using either OpenAI cloud models or local open-weight models running on your machine.
 
 ---
 
+## ✨ Key Features
+
+- ⚙️ **Contextual Code Explanations**
+  Analyzes selected snippets or automatically extracts functions, classes, and methods to display non-intrusive inline explanations right next to your code.
+
+- 🧠 **Theory of Mind + Perspective Taking**
+  Adapts explanations to your experience level, role, goals, and preferred tone captured via an interactive profiling quiz.
+
+- 🖥️ **Cloud & Local Open-Weight LLM Support (Ollama, LM Studio)**
+  Centralized `LLMFactory` architecture supporting both **OpenAI Cloud** models (`gpt-4o`, `gpt-4.1`, `gpt-4.1-mini`, `gpt-4-turbo`, `gpt-3.5-turbo`) and **Local OpenAI-compatible servers** (such as **Ollama** and **LM Studio**) with isolated credentials and model-aware caching.
+
+- 📊 **Local Usage Statistics Dashboard**
+  Inspect the latest 50 `Explain Code` requests locally via **`TARS: Show Usage Dashboard`**: outcomes (`Completed`, `Partially Completed`, `Failed`), request durations and average completed duration, explanation cache hits, input/output token bar charts (distinguishing known counts, `0`, and missing `N/A` data), indicative API cost estimates for paid cloud models, persistent local storage, and one-click reset — without ever storing source code, explanations, prompts, or credentials.
+
+---
 
 ## 🚀 Getting Started
 
-### 0. Preliminary Requirements
+### 0. Requirements
 
-Please ensure you are using a version of Visual Studio Code that is compatible with the extension.
+- **Visual Studio Code**: `^1.97.0`
+- **Node.js**: `v20+` (for building or running tests from source)
+- Either:
+  - an **OpenAI API Key** (for cloud models), or
+  - a running **OpenAI-compatible local LLM server** such as [Ollama](https://ollama.com/) (`http://localhost:11434/v1`) or [LM Studio](https://lmstudio.ai/) (`http://localhost:1234/v1`).
 
-- **Minimum supported VS Code version:** `1.97.0`
-- Using an older version may cause compatibility issues or prevent the extension from working correctly.
+### 1. Install or Run from Source
 
-It is recommended to keep VS Code updated to the latest stable release for the best experience and full feature support.
+#### Install from `.vsix`
+Open the Command Palette (`Cmd+Shift+P` on macOS / `Ctrl+Shift+P` on Windows & Linux), run **`Extensions: Install from VSIX`**, and select the `.vsix` package.
 
-
-### 1. Install the Extension
-
-Open the VS Code command palette (`F1` or `Ctrl+Shift+P` on Windows/Linux, `Cmd+Shift+P` on macOS) and search for:
-
-> **`Extensions: Install from VSIX`**
-
-Then select the `.vsix` file provided in the **Releases** section of the repository.
-
-> ℹ️ The `.vsix` file is precompiled, so you don't need to run `npm install` or `npm run compile`.
-
----
-
-### 2. Configure Tars
-
-Open the **Command Palette** (`F1`, `Ctrl+Shift+P`, or `Cmd+Shift+P`) and run the command:
-
-> ⚙️ **`Configure Tars`**
-
-You will be prompted to provide the following information:
-
-1. **Model configuration**: Choose the model the **model name** in the dropdown menu.
-2. **API Key**: Provide your **OpenAI API key** when prompted.
-
-> 💡 You can rerun `Configure Tars` at any time to change these settings.
+#### Development & Build from Source
+```bash
+npm ci
+npm run compile
+```
+Press `F5` in VS Code to launch the **Extension Development Host**.
 
 ---
 
-#### ✅ Main Commands
+### 2. Configure TARS
 
-To actually use TARS, run the following commands:
+Open the **Command Palette** and run:
 
-- `TARS: Theory Of Mind Profiler`  
-  → Starts a short quiz to personalize explanations based on your mental model.
+> ⚙️ **`Configure Tars`** (`tars.configure-tars`)
 
-- `TARS: Explain Code`  
-  → Analyzes and explains the selected code based on your profile.
+Choose your **Provider**:
 
-#### 🔧 Utility Commands
+1. **OpenAI (Cloud)**:
+   - Select the OpenAI model (e.g. `gpt-4o`, `gpt-4.1`, `gpt-4.1-mini`).
+   - Enter your **OpenAI API Key**.
+2. **Local / OpenAI-compatible (Ollama, LM Studio)**:
+   - **Endpoint URL**: e.g. `http://localhost:11434/v1` (Ollama) or `http://127.0.0.1:1234/v1` (LM Studio).
+   - **Model Name**: exact model identifier served locally (e.g. `qwen2.5-coder:3b`, `qwen2.5-coder-3b-instruct-mlx`, `llama3.2`).
+   - **Local API Key / Token (Optional)**: leave empty if your local runtime does not require authentication.
 
-- `TARS: Flush Tars State`  
-  → Clears all stored user profiling (useful to re-run the quiz or reset state).
-
-- `TARS: Log User Mind`  
-  → Logs the current profiling data to the console (for debugging).
+> 💡 Credentials for OpenAI and Local endpoints are stored separately in VS Code `globalState`, so switching providers never leaks your cloud key to a local endpoint.
 
 ---
 
-## 🧠 What is Theory of Mind + Perspective Taking?
+### 3. Profile & Explain Code
 
-TARS uses a **Theory of Mind (ToM)** mechanism to model you as a user:  
-Your experience level, learning goals, preferred tone, and more are captured through an initial quiz.  
-Then, using **Perspective Taking**, the LLM adjusts its explanations as if it were reasoning from your point of view — just like a good teacher would.
+1. Run **`Theory Of Mind Profiler`** (`tars.tom`) once to complete the 7-question developer profile.
+2. Open any source file (optionally highlight a code block) and run **`Explain Code`** (`tars.explain-code`).
+3. Open **`TARS: Show Usage Dashboard`** (`tars.show-usage-dashboard`) at any time to review local usage metrics, token charts, cache hits, and estimated cloud API costs, or click **Reset Statistics** to clear the stored history.
+
+---
+
+## 📋 Available Commands
+
+| Command Title | Command ID | Description |
+|---|---|---|
+| `Explain Code` | `tars.explain-code` | Generates personalized inline explanations for the active editor or selection. |
+| `Configure Tars` | `tars.configure-tars` | Opens the LLM configuration Webview (OpenAI Cloud or Local OpenAI-compatible). |
+| `TARS: Show Usage Dashboard` | `tars.show-usage-dashboard` | Opens the local usage statistics dashboard (latest 50 requests, token charts, cost estimates, reset). |
+| `Show Tars Config` | `tars.show-tars-config` | Logs the active provider/model configuration safely (API keys masked). |
+| `Flush Tars Config` | `tars.flush-tars-config` | Clears the saved LLM configuration. |
+| `Theory Of Mind Profiler` | `tars.tom` | Opens the Theory of Mind profiling questionnaire. |
+| `Log User Mind` | `tars.logUserMind` | Logs the current Theory of Mind profile. |
+| `Flush Tars State` | `tars.flush` | Resets the saved Theory of Mind profile. |
+| `Toggle Decorations` | `tars.toggle-decorations` | Shows or hides inline code explanation decorations. |
+| `Index Project` | `tars.index-project` | Indexes workspace PDF documentation for RAG retrieval. |
+| `Flush DB` | `tars.flushDB` | Clears the local vector store. |
+| `Tars Help` | `tars.help-command` | Displays quick usage help for TARS. |
+
+---
+
+## 🧪 Testing & Project Documentation
+
+Run the automated lint, build, and test suites (`baseline`, `CR1`, `CR2`, `CR3` — 37 automated checks):
+
+```bash
+npm test
+npm run compile
+npm run package
+```
+
+Full software engineering documentation produced for the evolution of TARS is available under [`docs/`](docs/):
+
+- **Reverse Engineering & UML Diagrams**: [`docs/reverse-engineering/`](docs/reverse-engineering/README.md)
+- **Change Request Impact Analyses (CR1, CR2, CR3)**: [`docs/impact-analysis/`](docs/impact-analysis/)
+- **Before-Change, After-Change & Regression Test Reports**: [`docs/testing/`](docs/testing/)
+- **Final Technical Report**: [`docs/final-report/report.md`](docs/final-report/report.md)
 
 ---
 
 ## 🏗️ Architecture Overview
 
-- 🔍 **Code Construct Parser** — Extracts functions, classes, and logical blocks using VS Code Symbol API. Also supports multi-file links in your codebase!
-- 🔄 **LangGraph Agent** — Powers the self-refining loop and perspective-aware reasoning.  
-- 🧠 **ToM Profiler** — Captures your mental state and injects it into agent prompts.  
-- 🎯 **Decorator Engine** — Renders inline visual explanations as you code.
-
----
-
-### Additional Resources
-
-The repository also includes a `/misc` folder containing additional material related to the project:
-
-- `survey/`  
-  Contains the survey questions and the collected answers used during the evaluation phase.
-
-- `.vsix` file  
-  The executable package of the VS Code extension, which can be installed directly in Visual Studio Code.
+- 🔍 **Code Construct Parser** (`src/utils/constructsRetriever.js`) — Extracts functions, classes, and methods via VS Code Symbol API and resolves imported constructs.
+- 🏭 **Centralized LLM Factory** (`src/agent/llmFactory.js`) — Creates and configures `ChatOpenAI` clients for OpenAI Cloud and Local OpenAI-compatible servers, with scoped HTTP usage metadata capture.
+- 🔄 **LangGraph Agent** (`src/agent/agent.js`) — Executes structured explanation planning (`plannerNode` $\rightarrow$ `syntaxCheck`) with local JSON fallback support.
+- 🧠 **Theory of Mind Profiler** (`src/commands/tomCommand.js`) — Injects developer profile context into planning prompts.
+- 📈 **Usage Tracker & Pricing Estimator** (`src/utils/usageTracker.js`, `src/utils/pricing.js`, `src/commands/usageDashboardCommand.js`) — Persists privacy-safe local metrics for the latest 50 requests and renders the Usage Dashboard Webview.
+- 🎯 **Decorator & Model-Aware Cache** (`src/utils/extensionUtils.js`, `src/utils/cache.js`) — Caches validated explanations per `(code, profile, provider, endpoint, model)` and renders inline editor decorations.
 
 ---
 
 ## 📄 License
 
-MIT © 2025 — Created by [Leopoldo Todisco](https://github.com/leotodisco)
-
----
-
-## 🤝 Contributing
-
-Pull requests, suggestions, and contributions are welcome.  
-Feel free to open issues to propose ideas or report bugs!
+MIT © 2025 — Original extension created by [Leopoldo Todisco](https://github.com/leotodisco).
+Maintained and evolved by **Salvatore Lepore** and **Salvador Davide Passarelli** (University of Salerno — *Ingegneria del Software: Tecniche Avanzate*).

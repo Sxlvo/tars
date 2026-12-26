@@ -1,24 +1,64 @@
 const { ChatOllama } = require("@langchain/ollama");
 const { ChatOpenAI } = require("@langchain/openai");
+const { AsyncLocalStorage } = require("node:async_hooks");
 const { logger } = require("../utils/logger");
 const { LLMType } = require("./agentState");
 const vscode = require('vscode');
 const fetch = require('node-fetch');
 
+const httpUsageTapStorage = new AsyncLocalStorage();
+
+function runWithHttpUsageTap(onHttpUsage, fn) {
+    if (typeof onHttpUsage !== "function") {
+        return fn();
+    }
+    return httpUsageTapStorage.run(onHttpUsage, fn);
+}
+
 const LLMFactory = {
     createLLM: async function (llmType, modelName, apiKey, options = {}) {
+        const activeUsageTap = typeof options?.onHttpUsage === "function"
+            ? options.onHttpUsage
+            : httpUsageTapStorage.getStore() || null;
+        const buildFetchOptions = () => {
+            if (!activeUsageTap || typeof globalThis.fetch !== "function") {
+                return {};
+            }
+            const baseFetch = globalThis.fetch.bind(globalThis);
+            const wrappedFetch = async (url, init) => {
+                const response = await baseFetch(url, init);
+                try {
+                    const cloned = response.clone();
+                    const text = await cloned.text();
+                    if (text) {
+                        const parsed = JSON.parse(text);
+                        if (parsed && typeof parsed === "object" && "usage" in parsed) {
+                            activeUsageTap(parsed.usage);
+                        }
+                    }
+                } catch {
+                    // Non-JSON or streaming payload: ignore usage tap without affecting response
+                }
+                return response;
+            };
+            return { fetch: wrappedFetch };
+        };
+
         switch (llmType) {
             // case LLMType.OLLAMA:
             //     return await initializeOllamaModel(modelName);
 
-            case LLMType.OPENAI:
+            case LLMType.OPENAI: {
+                const fetchConfig = buildFetchOptions();
                 return new ChatOpenAI({
                     apiKey: apiKey,
                     model: modelName,
                     temperature: 0,
                     maxTokens: 10000,
-                    maxRetries: 5
+                    maxRetries: 5,
+                    ...(Object.keys(fetchConfig).length > 0 ? { configuration: fetchConfig } : {})
                 });
+            }
 
             case LLMType.LOCAL: {
                 const rawUrl = options?.endpointUrl;
@@ -50,19 +90,23 @@ const LLMFactory = {
                     maxTokens: 10000,
                     maxRetries: 2,
                     configuration: {
-                        baseURL: normalizedBaseUrl
+                        baseURL: normalizedBaseUrl,
+                        ...buildFetchOptions()
                     }
                 });
             }
 
-            case LLMType.DEEPSEEK:
+            case LLMType.DEEPSEEK: {
+                const fetchConfig = buildFetchOptions();
                 return new ChatOpenAI({
                     apiKey: apiKey,
                     model: modelName,
                     temperature: 0,
                     maxTokens: 1000,
-                    maxRetries: 5
+                    maxRetries: 5,
+                    ...(Object.keys(fetchConfig).length > 0 ? { configuration: fetchConfig } : {})
                 });
+            }
 
             default:
                 throw new Error("No valid LLM type provided.");
@@ -70,7 +114,7 @@ const LLMFactory = {
     }
 };
 
-module.exports = { LLMFactory };
+module.exports = { LLMFactory, runWithHttpUsageTap };
 
 
 async function initializeOllamaModel(modelName) {

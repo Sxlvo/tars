@@ -7,6 +7,7 @@ const { toggleDecorations } = require("./src/commands/toggleDecorationsCommand.j
 const { indexProjectCommand } = require("./src/commands/indexProjectDocumentsCommand.js")
 const { retrieve } = require("./src/vectorDB/vectorRetriever.js")
 const {flushDB} = require("./src/vectorDB/vectorStore.js");
+const { showUsageDashboardCommand } = require("./src/commands/usageDashboardCommand.js");
 
 /**
  * @param {vscode.ExtensionContext} context
@@ -28,6 +29,7 @@ function activate(context) {
 		{ name: 'tars.configure-tars', callback: () => configureTars(context) },
 		{ name: 'tars.flush-tars-config', callback: () => flushConfiguration(context) },
 		{ name: 'tars.show-tars-config', callback: () => showConfig(context) },
+		{ name: 'tars.show-usage-dashboard', callback: () => showUsageDashboardCommand(context) },
 		{ name: 'tars.help-command', callback: () => helpCommand(context) },
 		{ name: 'tars.toggle-decorations', callback: () => toggleDecorations(context) },
 		{ name: 'tars.index-project', callback: () => indexProjectCommand(context) },

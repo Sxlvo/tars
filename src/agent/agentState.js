@@ -15,7 +15,9 @@ const agentState = Annotation.Root({
     endpointUrl: Annotation(),
     maxAttempts: Annotation(),
     currentAttemptNumber: Annotation(),
-    llmAPI: Annotation()
+    llmAPI: Annotation(),
+    usageMetadata: Annotation(),
+    usageCollector: Annotation()
 });
 
 class LLMType {

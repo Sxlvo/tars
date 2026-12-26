@@ -62650,7 +62650,9 @@ var require_agentState = __commonJS({
       endpointUrl: Annotation(),
       maxAttempts: Annotation(),
       currentAttemptNumber: Annotation(),
-      llmAPI: Annotation()
+      llmAPI: Annotation(),
+      usageMetadata: Annotation(),
+      usageCollector: Annotation()
     });
     var LLMType = class {
       static OPENAI = "OpenAIModel";
@@ -85788,23 +85790,57 @@ var require_llmFactory = __commonJS({
   "src/agent/llmFactory.js"(exports2, module2) {
     var { ChatOllama } = require_ollama();
     var { ChatOpenAI } = require_openai3();
+    var { AsyncLocalStorage } = require("node:async_hooks");
     var { logger } = require_logger();
     var { LLMType } = require_agentState();
     var vscode2 = require("vscode");
     var fetch2 = require_lib2();
+    var httpUsageTapStorage = new AsyncLocalStorage();
+    function runWithHttpUsageTap(onHttpUsage, fn) {
+      if (typeof onHttpUsage !== "function") {
+        return fn();
+      }
+      return httpUsageTapStorage.run(onHttpUsage, fn);
+    }
     var LLMFactory = {
       createLLM: async function(llmType, modelName, apiKey, options = {}) {
+        const activeUsageTap = typeof options?.onHttpUsage === "function" ? options.onHttpUsage : httpUsageTapStorage.getStore() || null;
+        const buildFetchOptions = () => {
+          if (!activeUsageTap || typeof globalThis.fetch !== "function") {
+            return {};
+          }
+          const baseFetch = globalThis.fetch.bind(globalThis);
+          const wrappedFetch = async (url, init) => {
+            const response = await baseFetch(url, init);
+            try {
+              const cloned = response.clone();
+              const text = await cloned.text();
+              if (text) {
+                const parsed = JSON.parse(text);
+                if (parsed && typeof parsed === "object" && "usage" in parsed) {
+                  activeUsageTap(parsed.usage);
+                }
+              }
+            } catch {
+            }
+            return response;
+          };
+          return { fetch: wrappedFetch };
+        };
         switch (llmType) {
           // case LLMType.OLLAMA:
           //     return await initializeOllamaModel(modelName);
-          case LLMType.OPENAI:
+          case LLMType.OPENAI: {
+            const fetchConfig = buildFetchOptions();
             return new ChatOpenAI({
               apiKey,
               model: modelName,
               temperature: 0,
               maxTokens: 1e4,
-              maxRetries: 5
+              maxRetries: 5,
+              ...Object.keys(fetchConfig).length > 0 ? { configuration: fetchConfig } : {}
             });
+          }
           case LLMType.LOCAL: {
             const rawUrl = options?.endpointUrl;
             if (!rawUrl || typeof rawUrl !== "string" || !rawUrl.trim()) {
@@ -85831,24 +85867,28 @@ var require_llmFactory = __commonJS({
               maxTokens: 1e4,
               maxRetries: 2,
               configuration: {
-                baseURL: normalizedBaseUrl
+                baseURL: normalizedBaseUrl,
+                ...buildFetchOptions()
               }
             });
           }
-          case LLMType.DEEPSEEK:
+          case LLMType.DEEPSEEK: {
+            const fetchConfig = buildFetchOptions();
             return new ChatOpenAI({
               apiKey,
               model: modelName,
               temperature: 0,
               maxTokens: 1e3,
-              maxRetries: 5
+              maxRetries: 5,
+              ...Object.keys(fetchConfig).length > 0 ? { configuration: fetchConfig } : {}
             });
+          }
           default:
             throw new Error("No valid LLM type provided.");
         }
       }
     };
-    module2.exports = { LLMFactory };
+    module2.exports = { LLMFactory, runWithHttpUsageTap };
   }
 });
 
@@ -85957,19 +85997,620 @@ Focus only on the correctness and quality of the description.`;
   }
 });
 
+// src/utils/pricing.js
+var require_pricing = __commonJS({
+  "src/utils/pricing.js"(exports2, module2) {
+    var PRICING_SOURCE = "OpenAI API Pricing (Standard Tier)";
+    var PRICING_AS_OF = "2026-12-01";
+    var PRICING_CURRENCY = "USD";
+    var OPENAI_MODEL_PRICING = Object.freeze({
+      "gpt-4o": Object.freeze({
+        tariffId: "openai:gpt-4o",
+        displayName: "GPT-4o",
+        currency: PRICING_CURRENCY,
+        inputPer1M: 2.5,
+        cachedInputPer1M: 1.25,
+        outputPer1M: 10,
+        source: PRICING_SOURCE,
+        asOf: PRICING_AS_OF
+      }),
+      "gpt-4o-mini": Object.freeze({
+        tariffId: "openai:gpt-4o-mini",
+        displayName: "GPT-4o Mini",
+        currency: PRICING_CURRENCY,
+        inputPer1M: 0.15,
+        cachedInputPer1M: 0.075,
+        outputPer1M: 0.6,
+        source: PRICING_SOURCE,
+        asOf: PRICING_AS_OF
+      }),
+      "gpt-4.1": Object.freeze({
+        tariffId: "openai:gpt-4.1",
+        displayName: "GPT-4.1",
+        currency: PRICING_CURRENCY,
+        inputPer1M: 2,
+        cachedInputPer1M: 0.5,
+        outputPer1M: 8,
+        source: PRICING_SOURCE,
+        asOf: PRICING_AS_OF
+      }),
+      "gpt-4.1-mini": Object.freeze({
+        tariffId: "openai:gpt-4.1-mini",
+        displayName: "GPT-4.1 Mini",
+        currency: PRICING_CURRENCY,
+        inputPer1M: 0.4,
+        cachedInputPer1M: 0.1,
+        outputPer1M: 1.6,
+        source: PRICING_SOURCE,
+        asOf: PRICING_AS_OF
+      }),
+      "gpt-4.1-nano": Object.freeze({
+        tariffId: "openai:gpt-4.1-nano",
+        displayName: "GPT-4.1 Nano",
+        currency: PRICING_CURRENCY,
+        inputPer1M: 0.1,
+        cachedInputPer1M: 0.025,
+        outputPer1M: 0.4,
+        source: PRICING_SOURCE,
+        asOf: PRICING_AS_OF
+      }),
+      "gpt-4-turbo": Object.freeze({
+        tariffId: "openai:gpt-4-turbo",
+        displayName: "GPT-4 Turbo",
+        currency: PRICING_CURRENCY,
+        inputPer1M: 10,
+        cachedInputPer1M: null,
+        outputPer1M: 30,
+        source: PRICING_SOURCE,
+        asOf: PRICING_AS_OF
+      }),
+      "gpt-3.5-turbo": Object.freeze({
+        tariffId: "openai:gpt-3.5-turbo",
+        displayName: "GPT-3.5 Turbo",
+        currency: PRICING_CURRENCY,
+        inputPer1M: 0.5,
+        cachedInputPer1M: null,
+        outputPer1M: 1.5,
+        source: PRICING_SOURCE,
+        asOf: PRICING_AS_OF
+      })
+    });
+    function isFiniteNonNegativeNumber(value) {
+      return typeof value === "number" && Number.isFinite(value) && value >= 0;
+    }
+    function resolveModelTariff(provider, modelName) {
+      if (provider !== "openai" || typeof modelName !== "string" || !modelName.trim()) {
+        return null;
+      }
+      const normalized = modelName.trim().toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(OPENAI_MODEL_PRICING, normalized)) {
+        return OPENAI_MODEL_PRICING[normalized];
+      }
+      const keysByLength = Object.keys(OPENAI_MODEL_PRICING).sort((a, b) => b.length - a.length);
+      for (const key of keysByLength) {
+        if (normalized.startsWith(`${key}-`)) {
+          return OPENAI_MODEL_PRICING[key];
+        }
+      }
+      return null;
+    }
+    function estimateRequestCost({
+      provider,
+      modelName,
+      llmCalls = 0,
+      inputTokens,
+      outputTokens,
+      cachedInputTokens = null,
+      tokensComplete = true
+    }) {
+      if (provider === "local") {
+        return {
+          status: "not_applicable",
+          estimatedUsd: null,
+          currency: PRICING_CURRENCY,
+          partial: false,
+          tariff: null
+        };
+      }
+      const tariff = resolveModelTariff(provider, modelName);
+      const tariffMeta = tariff ? {
+        tariffId: tariff.tariffId,
+        displayName: tariff.displayName,
+        currency: tariff.currency,
+        inputPer1M: tariff.inputPer1M,
+        cachedInputPer1M: tariff.cachedInputPer1M,
+        outputPer1M: tariff.outputPer1M,
+        source: tariff.source,
+        asOf: tariff.asOf
+      } : null;
+      if (llmCalls === 0) {
+        return {
+          status: "available",
+          estimatedUsd: 0,
+          currency: PRICING_CURRENCY,
+          partial: false,
+          tariff: tariffMeta
+        };
+      }
+      if (!tariff) {
+        return {
+          status: "unavailable",
+          estimatedUsd: null,
+          currency: PRICING_CURRENCY,
+          partial: false,
+          tariff: null
+        };
+      }
+      if (!isFiniteNonNegativeNumber(inputTokens) || !isFiniteNonNegativeNumber(outputTokens)) {
+        return {
+          status: "unavailable",
+          estimatedUsd: null,
+          currency: tariff.currency,
+          partial: false,
+          tariff: tariffMeta
+        };
+      }
+      const hasCachedTariff = isFiniteNonNegativeNumber(tariff.cachedInputPer1M);
+      const rawCached = isFiniteNonNegativeNumber(cachedInputTokens) ? cachedInputTokens : 0;
+      const effectiveCached = hasCachedTariff ? Math.min(rawCached, inputTokens) : 0;
+      const uncachedInput = inputTokens - effectiveCached;
+      const inputCost = uncachedInput / 1e6 * tariff.inputPer1M;
+      const cachedCost = hasCachedTariff ? effectiveCached / 1e6 * tariff.cachedInputPer1M : 0;
+      const outputCost = outputTokens / 1e6 * tariff.outputPer1M;
+      const totalUsd = Number((inputCost + cachedCost + outputCost).toFixed(8));
+      return {
+        status: tokensComplete ? "available" : "partial",
+        estimatedUsd: totalUsd,
+        currency: tariff.currency,
+        partial: !tokensComplete,
+        tariff: tariffMeta
+      };
+    }
+    module2.exports = {
+      OPENAI_MODEL_PRICING,
+      PRICING_CURRENCY,
+      PRICING_SOURCE,
+      PRICING_AS_OF,
+      resolveModelTariff,
+      estimateRequestCost
+    };
+  }
+});
+
+// src/utils/usageTracker.js
+var require_usageTracker = __commonJS({
+  "src/utils/usageTracker.js"(exports2, module2) {
+    var crypto5 = require("crypto");
+    var { estimateRequestCost, PRICING_CURRENCY } = require_pricing();
+    var USAGE_STORAGE_KEY = "tarsUsageHistory";
+    var MAX_STORED_REQUESTS = 50;
+    var ALLOWED_RECORD_KEYS = Object.freeze([
+      "id",
+      "timestamp",
+      "durationMs",
+      "status",
+      "provider",
+      "modelName",
+      "fragmentsTotal",
+      "fragmentsExplained",
+      "cachedFragments",
+      "llmCalls",
+      "inputTokens",
+      "outputTokens",
+      "cachedInputTokens",
+      "tokensComplete",
+      "estimatedCostUsd",
+      "costStatus",
+      "costPartial",
+      "currency",
+      "tariff"
+    ]);
+    var VALID_STATUSES = /* @__PURE__ */ new Set(["completed", "partial", "failed"]);
+    var VALID_PROVIDERS = /* @__PURE__ */ new Set(["openai", "local", "unknown"]);
+    var operationQueues = /* @__PURE__ */ new WeakMap();
+    var clearGenerations = /* @__PURE__ */ new WeakMap();
+    function getGeneration(globalState) {
+      return clearGenerations.get(globalState) || 0;
+    }
+    function enqueueStorageOp(globalState, task) {
+      const previous = operationQueues.get(globalState) || Promise.resolve();
+      const next = previous.then(task, task);
+      operationQueues.set(globalState, next.catch(() => {
+      }));
+      return next;
+    }
+    function isNonNegativeNumber(val) {
+      return typeof val === "number" && Number.isFinite(val) && val >= 0;
+    }
+    function normalizeNullableTokenCount(val) {
+      if (val === null || val === void 0) {
+        return null;
+      }
+      if (typeof val === "number" && Number.isFinite(val) && val >= 0) {
+        return Math.round(val);
+      }
+      return null;
+    }
+    function normalizeInvocationUsage(rawUsage, lcUsageMetadata) {
+      let inputTokens = null;
+      let outputTokens = null;
+      let cachedInputTokens = null;
+      let totalTokens = null;
+      if (rawUsage && typeof rawUsage === "object") {
+        if (isNonNegativeNumber(rawUsage.prompt_tokens)) {
+          inputTokens = Math.round(rawUsage.prompt_tokens);
+        } else if (isNonNegativeNumber(rawUsage.input_tokens)) {
+          inputTokens = Math.round(rawUsage.input_tokens);
+        }
+        if (isNonNegativeNumber(rawUsage.completion_tokens)) {
+          outputTokens = Math.round(rawUsage.completion_tokens);
+        } else if (isNonNegativeNumber(rawUsage.output_tokens)) {
+          outputTokens = Math.round(rawUsage.output_tokens);
+        }
+        if (isNonNegativeNumber(rawUsage.total_tokens)) {
+          totalTokens = Math.round(rawUsage.total_tokens);
+        }
+        const rawCached = rawUsage.prompt_tokens_details?.cached_tokens ?? rawUsage.input_token_details?.cache_read;
+        if (isNonNegativeNumber(rawCached)) {
+          cachedInputTokens = Math.round(rawCached);
+        }
+      }
+      if (lcUsageMetadata && typeof lcUsageMetadata === "object") {
+        if (inputTokens === null && isNonNegativeNumber(lcUsageMetadata.input_tokens)) {
+          inputTokens = Math.round(lcUsageMetadata.input_tokens);
+        }
+        if (outputTokens === null && isNonNegativeNumber(lcUsageMetadata.output_tokens)) {
+          outputTokens = Math.round(lcUsageMetadata.output_tokens);
+        }
+        if (totalTokens === null && isNonNegativeNumber(lcUsageMetadata.total_tokens)) {
+          totalTokens = Math.round(lcUsageMetadata.total_tokens);
+        }
+        const lcCached = lcUsageMetadata.input_token_details?.cache_read;
+        if (cachedInputTokens === null && isNonNegativeNumber(lcCached)) {
+          cachedInputTokens = Math.round(lcCached);
+        }
+      }
+      return {
+        inputTokens,
+        outputTokens,
+        cachedInputTokens,
+        totalTokens
+      };
+    }
+    function aggregateInvocationUsages(invocations, llmCallsCount) {
+      const list = Array.isArray(invocations) ? invocations : [];
+      const totalCalls = Math.max(isNonNegativeNumber(llmCallsCount) ? Math.round(llmCallsCount) : 0, list.length);
+      if (totalCalls === 0) {
+        return {
+          llmCalls: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          cachedInputTokens: 0,
+          inputKnownCalls: 0,
+          outputKnownCalls: 0,
+          tokensComplete: true
+        };
+      }
+      let inputSum = 0;
+      let inputKnownCalls = 0;
+      let outputSum = 0;
+      let outputKnownCalls = 0;
+      let cachedSum = 0;
+      let cachedKnownCalls = 0;
+      for (const item of list) {
+        if (item && isNonNegativeNumber(item.inputTokens)) {
+          inputSum += Math.round(item.inputTokens);
+          inputKnownCalls += 1;
+        }
+        if (item && isNonNegativeNumber(item.outputTokens)) {
+          outputSum += Math.round(item.outputTokens);
+          outputKnownCalls += 1;
+        }
+        if (item && isNonNegativeNumber(item.cachedInputTokens)) {
+          cachedSum += Math.round(item.cachedInputTokens);
+          cachedKnownCalls += 1;
+        }
+      }
+      const inputTokens = inputKnownCalls > 0 ? inputSum : null;
+      const outputTokens = outputKnownCalls > 0 ? outputSum : null;
+      const cachedInputTokens = cachedKnownCalls > 0 ? cachedSum : null;
+      const tokensComplete = inputKnownCalls === totalCalls && outputKnownCalls === totalCalls;
+      return {
+        llmCalls: totalCalls,
+        inputTokens,
+        outputTokens,
+        cachedInputTokens,
+        inputKnownCalls,
+        outputKnownCalls,
+        tokensComplete
+      };
+    }
+    function buildUsageRecord(input = {}) {
+      const status = VALID_STATUSES.has(input.status) ? input.status : "failed";
+      const provider = VALID_PROVIDERS.has(input.provider) ? input.provider : "unknown";
+      const modelName = typeof input.modelName === "string" && input.modelName.trim() ? input.modelName.trim().slice(0, 120) : "not configured";
+      const durationMs = isNonNegativeNumber(input.durationMs) ? Math.round(input.durationMs) : 0;
+      const fragmentsTotal = isNonNegativeNumber(input.fragmentsTotal) ? Math.round(input.fragmentsTotal) : 0;
+      const fragmentsExplained = isNonNegativeNumber(input.fragmentsExplained) ? Math.round(input.fragmentsExplained) : 0;
+      const cachedFragments = isNonNegativeNumber(input.cachedFragments) ? Math.round(input.cachedFragments) : 0;
+      const llmCalls = isNonNegativeNumber(input.llmCalls) ? Math.round(input.llmCalls) : 0;
+      const inputTokens = normalizeNullableTokenCount(input.inputTokens);
+      const outputTokens = normalizeNullableTokenCount(input.outputTokens);
+      const cachedInputTokens = normalizeNullableTokenCount(input.cachedInputTokens);
+      const tokensComplete = typeof input.tokensComplete === "boolean" ? input.tokensComplete : llmCalls === 0 || inputTokens !== null && outputTokens !== null;
+      const costResult = estimateRequestCost({
+        provider,
+        modelName,
+        llmCalls,
+        inputTokens,
+        outputTokens,
+        cachedInputTokens,
+        tokensComplete
+      });
+      const rawRecord = {
+        id: typeof input.id === "string" && input.id.trim() ? input.id.trim() : crypto5.randomUUID(),
+        timestamp: typeof input.timestamp === "string" && !Number.isNaN(Date.parse(input.timestamp)) ? input.timestamp : (/* @__PURE__ */ new Date()).toISOString(),
+        durationMs,
+        status,
+        provider,
+        modelName,
+        fragmentsTotal,
+        fragmentsExplained,
+        cachedFragments,
+        llmCalls,
+        inputTokens,
+        outputTokens,
+        cachedInputTokens,
+        tokensComplete,
+        estimatedCostUsd: costResult.estimatedUsd,
+        costStatus: costResult.status,
+        costPartial: costResult.partial,
+        currency: costResult.currency || PRICING_CURRENCY,
+        tariff: costResult.tariff ? {
+          tariffId: costResult.tariff.tariffId,
+          displayName: costResult.tariff.displayName,
+          currency: costResult.tariff.currency,
+          inputPer1M: costResult.tariff.inputPer1M,
+          cachedInputPer1M: costResult.tariff.cachedInputPer1M,
+          outputPer1M: costResult.tariff.outputPer1M,
+          source: costResult.tariff.source,
+          asOf: costResult.tariff.asOf
+        } : null
+      };
+      const sanitized = {};
+      for (const key of ALLOWED_RECORD_KEYS) {
+        sanitized[key] = rawRecord[key];
+      }
+      return sanitized;
+    }
+    function getUsageHistory(context) {
+      const raw = context?.globalState?.get(USAGE_STORAGE_KEY);
+      if (!Array.isArray(raw)) {
+        return [];
+      }
+      return raw.slice(0, MAX_STORED_REQUESTS);
+    }
+    function createRequestTracker(context) {
+      const startGeneration = context?.globalState ? getGeneration(context.globalState) : 0;
+      const startedAtMs = Date.now();
+      const timestamp = new Date(startedAtMs).toISOString();
+      return {
+        startedAtMs,
+        timestamp,
+        startGeneration
+      };
+    }
+    async function recordUsageRequest(context, recordInput, tracker = null) {
+      if (!context?.globalState || typeof context.globalState.update !== "function") {
+        return null;
+      }
+      const record = buildUsageRecord(recordInput);
+      const gs = context.globalState;
+      return enqueueStorageOp(gs, async () => {
+        if (tracker && typeof tracker.startGeneration === "number" && tracker.startGeneration !== getGeneration(gs)) {
+          return null;
+        }
+        const existing = Array.isArray(gs.get(USAGE_STORAGE_KEY)) ? gs.get(USAGE_STORAGE_KEY) : [];
+        const updated = [record, ...existing].slice(0, MAX_STORED_REQUESTS);
+        await gs.update(USAGE_STORAGE_KEY, updated);
+        return record;
+      });
+    }
+    async function clearUsageHistory(context) {
+      if (!context?.globalState || typeof context.globalState.update !== "function") {
+        return;
+      }
+      const gs = context.globalState;
+      clearGenerations.set(gs, getGeneration(gs) + 1);
+      return enqueueStorageOp(gs, async () => {
+        await gs.update(USAGE_STORAGE_KEY, []);
+      });
+    }
+    function summarizeUsageHistory(records = []) {
+      const retained = Array.isArray(records) ? records.slice(0, MAX_STORED_REQUESTS) : [];
+      const totalRequests = retained.length;
+      let completedCount = 0;
+      let partialCount = 0;
+      let failedCount = 0;
+      let completedDurationSumMs = 0;
+      let totalCachedFragments = 0;
+      let totalFragments = 0;
+      let totalLlmCalls = 0;
+      let inputTokensSum = 0;
+      let inputTokensKnownCount = 0;
+      let inputTokensMissingCount = 0;
+      let outputTokensSum = 0;
+      let outputTokensKnownCount = 0;
+      let outputTokensMissingCount = 0;
+      let paidRequestsCount = 0;
+      let paidAvailableCostCount = 0;
+      let paidUnavailableCostCount = 0;
+      let hasPartialRequestCost = false;
+      let totalEstimatedCostUsd = 0;
+      const modelCounts = {};
+      const tariffsUsedMap = /* @__PURE__ */ new Map();
+      for (const rec of retained) {
+        if (rec.status === "completed") {
+          completedCount += 1;
+          if (isNonNegativeNumber(rec.durationMs)) {
+            completedDurationSumMs += rec.durationMs;
+          }
+        } else if (rec.status === "partial") {
+          partialCount += 1;
+        } else {
+          failedCount += 1;
+        }
+        totalCachedFragments += isNonNegativeNumber(rec.cachedFragments) ? rec.cachedFragments : 0;
+        totalFragments += isNonNegativeNumber(rec.fragmentsTotal) ? rec.fragmentsTotal : 0;
+        totalLlmCalls += isNonNegativeNumber(rec.llmCalls) ? rec.llmCalls : 0;
+        const modelLabel = rec.provider === "local" ? `${rec.modelName} (Local)` : rec.provider === "openai" ? `${rec.modelName} (OpenAI)` : `${rec.modelName}`;
+        modelCounts[modelLabel] = (modelCounts[modelLabel] || 0) + 1;
+        if (rec.inputTokens !== null && isNonNegativeNumber(rec.inputTokens)) {
+          inputTokensSum += rec.inputTokens;
+          inputTokensKnownCount += 1;
+          if (rec.tokensComplete === false) {
+            inputTokensMissingCount += 1;
+          }
+        } else {
+          inputTokensMissingCount += 1;
+        }
+        if (rec.outputTokens !== null && isNonNegativeNumber(rec.outputTokens)) {
+          outputTokensSum += rec.outputTokens;
+          outputTokensKnownCount += 1;
+          if (rec.tokensComplete === false) {
+            outputTokensMissingCount += 1;
+          }
+        } else {
+          outputTokensMissingCount += 1;
+        }
+        if (rec.provider === "openai") {
+          paidRequestsCount += 1;
+          if ((rec.costStatus === "available" || rec.costStatus === "partial") && isNonNegativeNumber(rec.estimatedCostUsd)) {
+            totalEstimatedCostUsd += rec.estimatedCostUsd;
+            paidAvailableCostCount += 1;
+            if (rec.costPartial || rec.costStatus === "partial") {
+              hasPartialRequestCost = true;
+            }
+            if (rec.tariff?.tariffId) {
+              tariffsUsedMap.set(rec.tariff.tariffId, rec.tariff);
+            }
+          } else {
+            paidUnavailableCostCount += 1;
+          }
+        }
+      }
+      const averageCompletedDurationMs = completedCount > 0 ? Math.round(completedDurationSumMs / completedCount) : null;
+      let totalCostStatus = "not_applicable";
+      let totalCostUsd = null;
+      let totalCostPartial = false;
+      if (paidRequestsCount > 0) {
+        if (paidAvailableCostCount === 0) {
+          totalCostStatus = "unavailable";
+          totalCostUsd = null;
+          totalCostPartial = false;
+        } else {
+          totalCostUsd = Number(totalEstimatedCostUsd.toFixed(8));
+          totalCostPartial = paidUnavailableCostCount > 0 || hasPartialRequestCost;
+          totalCostStatus = totalCostPartial ? "partial" : "available";
+        }
+      }
+      return {
+        totalRequests,
+        maxStoredRequests: MAX_STORED_REQUESTS,
+        completedCount,
+        partialCount,
+        failedCount,
+        averageCompletedDurationMs,
+        totalFragments,
+        totalCachedFragments,
+        totalLlmCalls,
+        inputTokens: {
+          total: inputTokensKnownCount > 0 ? inputTokensSum : null,
+          knownRequests: inputTokensKnownCount,
+          partial: inputTokensKnownCount > 0 && inputTokensMissingCount > 0
+        },
+        outputTokens: {
+          total: outputTokensKnownCount > 0 ? outputTokensSum : null,
+          knownRequests: outputTokensKnownCount,
+          partial: outputTokensKnownCount > 0 && outputTokensMissingCount > 0
+        },
+        cost: {
+          status: totalCostStatus,
+          totalUsd: totalCostUsd,
+          currency: PRICING_CURRENCY,
+          partial: totalCostPartial,
+          paidRequestsCount,
+          pricedRequestsCount: paidAvailableCostCount,
+          unpricedRequestsCount: paidUnavailableCostCount,
+          tariffsUsed: Array.from(tariffsUsedMap.values())
+        },
+        modelCounts
+      };
+    }
+    module2.exports = {
+      USAGE_STORAGE_KEY,
+      MAX_STORED_REQUESTS,
+      ALLOWED_RECORD_KEYS,
+      normalizeInvocationUsage,
+      aggregateInvocationUsages,
+      buildUsageRecord,
+      getUsageHistory,
+      createRequestTracker,
+      recordUsageRequest,
+      clearUsageHistory,
+      summarizeUsageHistory
+    };
+  }
+});
+
 // src/agent/agent.js
 var require_agent2 = __commonJS({
   "src/agent/agent.js"(exports2, module2) {
     var { END, START } = require_langgraph();
     var { StateGraph } = require_langgraph();
     var { ChatPromptTemplate } = require_prompts3();
-    var { LLMFactory } = require_llmFactory();
+    var { LLMFactory, runWithHttpUsageTap } = require_llmFactory();
     var { PLANNING_SYSTEM_PROMPT, CRITIQUE_SYSTEM_PROMPT } = require_agentUtils();
     var { doubleBraces, cleanLLMAnswer, formatTemplate, extractUsedConstructs } = require_agentUtils();
     var { agentState, LLMType } = require_agentState();
+    var { normalizeInvocationUsage, aggregateInvocationUsages } = require_usageTracker();
     var { logger } = require_logger();
     var vscode2 = require("vscode");
     var { z } = require_cjs();
+    function extractStructuredPayloadAndUsage(invokeResult, httpUsages, startHttpIdx) {
+      let parsedPayload = invokeResult;
+      let lcUsage = null;
+      if (invokeResult && typeof invokeResult === "object" && ("parsed" in invokeResult || "raw" in invokeResult) && !Array.isArray(invokeResult.results)) {
+        lcUsage = invokeResult.raw?.usage_metadata ?? invokeResult.raw?.response_metadata?.tokenUsage ?? null;
+        if (invokeResult.parsingError) {
+          throw invokeResult.parsingError;
+        }
+        parsedPayload = invokeResult.parsed;
+      } else if (invokeResult && typeof invokeResult === "object" && invokeResult.usage_metadata) {
+        lcUsage = invokeResult.usage_metadata;
+      }
+      const capturedSlice = httpUsages.slice(startHttpIdx);
+      let normalized;
+      if (capturedSlice.length > 0) {
+        const perHttp = capturedSlice.map((raw) => normalizeInvocationUsage(raw, null));
+        const agg = aggregateInvocationUsages(perHttp, capturedSlice.length);
+        normalized = {
+          inputTokens: agg.inputTokens,
+          outputTokens: agg.outputTokens,
+          cachedInputTokens: agg.cachedInputTokens,
+          tokensComplete: agg.tokensComplete
+        };
+      } else {
+        const single = normalizeInvocationUsage(null, lcUsage);
+        normalized = {
+          inputTokens: single.inputTokens,
+          outputTokens: single.outputTokens,
+          cachedInputTokens: single.cachedInputTokens,
+          tokensComplete: single.inputTokens !== null && single.outputTokens !== null
+        };
+      }
+      return { parsedPayload, usage: normalized };
+    }
     async function planner(state) {
       const schema = z.object({
         results: z.array(
@@ -85979,18 +86620,24 @@ var require_agent2 = __commonJS({
           })
         ).describe("A list of code snippets with their descriptions")
       }).describe("An object containing a list of results");
-      const client2 = state["endpointUrl"] ? await LLMFactory.createLLM(
+      const httpUsages = [];
+      const collector = Array.isArray(state["usageCollector"]) ? state["usageCollector"] : null;
+      const onHttpUsage = collector ? (rawUsage) => {
+        httpUsages.push(rawUsage);
+      } : null;
+      const client2 = await runWithHttpUsageTap(onHttpUsage, async () => state["endpointUrl"] ? LLMFactory.createLLM(
         state["llmType"],
         state["modelName"],
         state["llmAPI"],
         { endpointUrl: state["endpointUrl"] }
-      ) : await LLMFactory.createLLM(
+      ) : LLMFactory.createLLM(
         state["llmType"],
         state["modelName"],
         state["llmAPI"]
-      );
+      ));
       const isLocal = state["llmType"] === LLMType.LOCAL;
-      const llm = isLocal ? client2.withStructuredOutput(schema) : client2.withStructuredOutput(schema, { strict: true });
+      const useIncludeRaw = Boolean(collector);
+      const llm = isLocal ? useIncludeRaw ? client2.withStructuredOutput(schema, { includeRaw: true }) : client2.withStructuredOutput(schema) : client2.withStructuredOutput(schema, useIncludeRaw ? { strict: true, includeRaw: true } : { strict: true });
       const importedConstructsCode = extractUsedConstructs(state["inputCode"], state["importedConstructs"]);
       logger.warn("agent", state["inputCode"]);
       if (state["syntaxCheckMessage"] === void 0) {
@@ -86036,19 +86683,67 @@ var require_agent2 = __commonJS({
         state["currentAttemptNumber"] = state["currentAttemptNumber"] + 1;
       }
       let response;
+      const invocationUsages = [];
+      const recordAttemptUsage = (usageObj) => {
+        invocationUsages.push(usageObj);
+        if (collector) {
+          collector.push(usageObj);
+        }
+      };
+      const primaryHttpStart = httpUsages.length;
       try {
         const chain = prompt.pipe(llm);
-        response = await chain.invoke();
+        const rawInvokeResult = await chain.invoke();
+        const extracted = extractStructuredPayloadAndUsage(rawInvokeResult, httpUsages, primaryHttpStart);
+        response = extracted.parsedPayload;
+        recordAttemptUsage(extracted.usage);
       } catch (error) {
+        if (httpUsages.length > primaryHttpStart) {
+          const perHttp = httpUsages.slice(primaryHttpStart).map((raw) => normalizeInvocationUsage(raw, null));
+          const agg = aggregateInvocationUsages(perHttp, httpUsages.length - primaryHttpStart);
+          recordAttemptUsage({
+            inputTokens: agg.inputTokens,
+            outputTokens: agg.outputTokens,
+            cachedInputTokens: agg.cachedInputTokens,
+            tokensComplete: agg.tokensComplete
+          });
+        } else if (isLocal === false && collector) {
+          recordAttemptUsage({
+            inputTokens: null,
+            outputTokens: null,
+            cachedInputTokens: null,
+            tokensComplete: false
+          });
+        }
         if (isLocal) {
+          const fallbackHttpStart = httpUsages.length;
           try {
             const rawResponse = await prompt.pipe(client2).invoke();
+            const extractedFallback = extractStructuredPayloadAndUsage(rawResponse, httpUsages, fallbackHttpStart);
+            recordAttemptUsage(extractedFallback.usage);
             const content = typeof rawResponse?.content === "string" ? rawResponse.content : JSON.stringify(rawResponse?.content ?? "");
             const cleaned = cleanLLMAnswer(content).trim();
             const parsedJson = JSON.parse(cleaned);
             const normalized = Array.isArray(parsedJson) ? { results: parsedJson } : parsedJson;
             response = schema.parse(normalized);
           } catch (fallbackError) {
+            if (httpUsages.length > fallbackHttpStart && invocationUsages.length === 0) {
+              const perHttp = httpUsages.slice(fallbackHttpStart).map((raw) => normalizeInvocationUsage(raw, null));
+              const agg = aggregateInvocationUsages(perHttp, httpUsages.length - fallbackHttpStart);
+              recordAttemptUsage({
+                inputTokens: agg.inputTokens,
+                outputTokens: agg.outputTokens,
+                cachedInputTokens: agg.cachedInputTokens,
+                tokensComplete: agg.tokensComplete
+              });
+            } else if (collector && collector.length === 0) {
+              recordAttemptUsage({
+                inputTokens: null,
+                outputTokens: null,
+                cachedInputTokens: null,
+                tokensComplete: false
+              });
+            }
             vscode2.window.showErrorMessage(`Error during Local Agent execution: ${fallbackError.message || fallbackError}`);
             throw new Error(fallbackError.message || String(fallbackError));
           }
@@ -86057,6 +86752,7 @@ var require_agent2 = __commonJS({
           throw new Error(error.message);
         }
       }
+      const plannerUsageSummary = aggregateInvocationUsages(invocationUsages, invocationUsages.length || 1);
       let responseString = response;
       const list = response.results ?? [];
       const jsonList = list.map((item) => ({
@@ -86066,12 +86762,16 @@ var require_agent2 = __commonJS({
       const newResponseString = JSON.stringify(jsonList, null, 2);
       console.log(newResponseString);
       if (!responseString) {
-        return { inputCode: state["inputCode"] };
+        return {
+          inputCode: state["inputCode"],
+          usageMetadata: plannerUsageSummary
+        };
       }
       return {
         inputCode: state["inputCode"],
         outputString: newResponseString,
-        currentAttemptNumber: state["currentAttemptNumber"]
+        currentAttemptNumber: state["currentAttemptNumber"],
+        usageMetadata: plannerUsageSummary
       };
     }
     async function syntaxCheckNode(state) {
@@ -87530,6 +88230,11 @@ var require_explainCodeCommand = __commonJS({
     var { configureTars: configureTars2, validateConfigurationInput } = require_configureTarsCommand();
     var { toggleDecorations: toggleDecorations2 } = require_toggleDecorationsCommand();
     var { retrieve: retrieve2 } = require_vectorRetriever();
+    var {
+      aggregateInvocationUsages,
+      createRequestTracker,
+      recordUsageRequest
+    } = require_usageTracker();
     function getMatchingExplanations(explanations, sourceCode) {
       const normalizeWhitespace = (text) => text.replace(/\s+/g, " ").trim();
       const normalizedSource = normalizeWhitespace(sourceCode);
@@ -87543,71 +88248,116 @@ var require_explainCodeCommand = __commonJS({
         vscode2.window.showErrorMessage("No active editor found. Open a file to explain code.");
         return false;
       }
+      const tracker = createRequestTracker(context);
       const document2 = editor.document;
-      let config = context.globalState.get("tarsConfiguration");
-      if (!config) {
-        configureTars2(context);
-        vscode2.window.showInformationMessage("TARS is not configured yet. Please save your configuration and run Explain Code again.");
-        return false;
-      }
-      const resolvedLLMType = config.llmType === "local" ? LLMType.LOCAL : LLMType.OPENAI;
-      let llmAPI = null;
-      if (resolvedLLMType === LLMType.LOCAL) {
-        if (config.localApiKey !== void 0) {
-          llmAPI = config.localApiKey || null;
-        } else if (config.apiKey) {
-          const choice = await vscode2.window.showWarningMessage(
-            "This local TARS configuration contains a saved API key whose origin cannot be verified. Confirm whether to use it for the local endpoint or clear it.",
-            { modal: true },
-            "Use as Local Key",
-            "Clear Key",
-            "Reconfigure TARS"
-          );
-          if (choice === "Use as Local Key") {
-            llmAPI = config.apiKey;
-            const updatedConfig = { ...config, localApiKey: config.apiKey };
-            delete updatedConfig.apiKey;
-            await context.globalState.update("tarsConfiguration", updatedConfig);
-            config = updatedConfig;
-          } else if (choice === "Clear Key") {
-            llmAPI = null;
-            const updatedConfig = { ...config, localApiKey: null };
-            delete updatedConfig.apiKey;
-            await context.globalState.update("tarsConfiguration", updatedConfig);
-            config = updatedConfig;
-          } else {
-            if (choice === "Reconfigure TARS") {
-              configureTars2(context);
-            }
-            return false;
-          }
+      let providerLabel = "unknown";
+      let modelLabel = "not configured";
+      let fragmentsTotal = 0;
+      let fragmentsExplained = 0;
+      let cachedFragments = 0;
+      let llmInvocationsCount = 0;
+      let hasPartialFragmentMatch = false;
+      const collectedUsages = [];
+      const finalizeAndReturn = async (succeeded) => {
+        let status = "failed";
+        if (succeeded && fragmentsTotal > 0 && fragmentsExplained === fragmentsTotal && !hasPartialFragmentMatch) {
+          status = "completed";
+        } else if (fragmentsExplained > 0) {
+          status = "partial";
         }
-      } else {
-        llmAPI = config.openaiApiKey ?? config.apiKey ?? null;
-      }
-      const validation = validateConfigurationInput({
-        provider: resolvedLLMType === LLMType.LOCAL ? "local" : "openai",
-        llmName: config.llmName,
-        endpointUrl: config.endpointUrl,
-        openaiApiKey: resolvedLLMType === LLMType.OPENAI ? llmAPI : null,
-        localApiKey: resolvedLLMType === LLMType.LOCAL ? llmAPI : null
-      });
-      if (!validation.valid) {
-        vscode2.window.showErrorMessage(validation.error);
-        return false;
-      }
-      const llmName = validation.llmName;
-      const endpointUrl = resolvedLLMType === LLMType.LOCAL ? validation.endpointUrl : null;
-      const userMind = context.globalState.get("userMind");
-      if (!userMind) {
-        runTomQuiz2(context);
-        vscode2.window.showInformationMessage("Please complete the Theory Of Mind profile and run Explain Code again.");
-        return false;
-      }
-      const agentInstance = agent.compile();
-      extensionState.decorations = [];
-      toggleDecorations2(context);
-      const userMindString = `User profile:
+        const aggregatedUsage = aggregateInvocationUsages(collectedUsages, llmInvocationsCount);
+        const durationMs = Math.max(0, Date.now() - tracker.startedAtMs);
+        try {
+          await recordUsageRequest(context, {
+            timestamp: tracker.timestamp,
+            durationMs,
+            status,
+            provider: providerLabel,
+            modelName: modelLabel,
+            fragmentsTotal,
+            fragmentsExplained,
+            cachedFragments,
+            llmCalls: aggregatedUsage.llmCalls,
+            inputTokens: aggregatedUsage.inputTokens,
+            outputTokens: aggregatedUsage.outputTokens,
+            cachedInputTokens: aggregatedUsage.cachedInputTokens,
+            tokensComplete: aggregatedUsage.tokensComplete
+          }, tracker);
+        } catch (trackingErr) {
+          console.warn("Failed to record TARS usage metrics:", trackingErr);
+        }
+        return succeeded;
+      };
+      try {
+        let config = context.globalState.get("tarsConfiguration");
+        if (!config) {
+          configureTars2(context);
+          vscode2.window.showInformationMessage("TARS is not configured yet. Please save your configuration and run Explain Code again.");
+          return await finalizeAndReturn(false);
+        }
+        const resolvedLLMType = config.llmType === "local" ? LLMType.LOCAL : LLMType.OPENAI;
+        providerLabel = resolvedLLMType === LLMType.LOCAL ? "local" : "openai";
+        if (typeof config.llmName === "string" && config.llmName.trim()) {
+          modelLabel = config.llmName.trim();
+        }
+        let llmAPI = null;
+        if (resolvedLLMType === LLMType.LOCAL) {
+          if (config.localApiKey !== void 0) {
+            llmAPI = config.localApiKey || null;
+          } else if (config.apiKey) {
+            const choice = await vscode2.window.showWarningMessage(
+              "This local TARS configuration contains a saved API key whose origin cannot be verified. Confirm whether to use it for the local endpoint or clear it.",
+              { modal: true },
+              "Use as Local Key",
+              "Clear Key",
+              "Reconfigure TARS"
+            );
+            if (choice === "Use as Local Key") {
+              llmAPI = config.apiKey;
+              const updatedConfig = { ...config, localApiKey: config.apiKey };
+              delete updatedConfig.apiKey;
+              await context.globalState.update("tarsConfiguration", updatedConfig);
+              config = updatedConfig;
+            } else if (choice === "Clear Key") {
+              llmAPI = null;
+              const updatedConfig = { ...config, localApiKey: null };
+              delete updatedConfig.apiKey;
+              await context.globalState.update("tarsConfiguration", updatedConfig);
+              config = updatedConfig;
+            } else {
+              if (choice === "Reconfigure TARS") {
+                configureTars2(context);
+              }
+              return await finalizeAndReturn(false);
+            }
+          }
+        } else {
+          llmAPI = config.openaiApiKey ?? config.apiKey ?? null;
+        }
+        const validation = validateConfigurationInput({
+          provider: resolvedLLMType === LLMType.LOCAL ? "local" : "openai",
+          llmName: config.llmName,
+          endpointUrl: config.endpointUrl,
+          openaiApiKey: resolvedLLMType === LLMType.OPENAI ? llmAPI : null,
+          localApiKey: resolvedLLMType === LLMType.LOCAL ? llmAPI : null
+        });
+        if (!validation.valid) {
+          vscode2.window.showErrorMessage(validation.error);
+          return await finalizeAndReturn(false);
+        }
+        const llmName = validation.llmName;
+        modelLabel = llmName;
+        const endpointUrl = resolvedLLMType === LLMType.LOCAL ? validation.endpointUrl : null;
+        const userMind = context.globalState.get("userMind");
+        if (!userMind) {
+          runTomQuiz2(context);
+          vscode2.window.showInformationMessage("Please complete the Theory Of Mind profile and run Explain Code again.");
+          return await finalizeAndReturn(false);
+        }
+        const agentInstance = agent.compile();
+        extensionState.decorations = [];
+        toggleDecorations2(context);
+        const userMindString = `User profile:
 		- experience: ${userMind["What is your programming experience level?"] || "N/A"}
 		- role: ${userMind["What is your current role?"] || "N/A"}
 		- purpose: ${userMind["Why are you using this extension?"] || "N/A"}
@@ -87616,85 +88366,106 @@ var require_explainCodeCommand = __commonJS({
 		- goal: ${userMind["What is your main goal with this extension?"] || "N/A"}
 		- tone: ${userMind["What tone do you prefer from the assistant?"] || "N/A"}
 		`.trim();
-      const selection = editor.selection;
-      const hasSelection = selection && !selection.isEmpty;
-      const constructs = await findConstructs(document2);
-      let targets;
-      if (hasSelection) {
-        targets = [{
-          name: document2.getText(selection),
-          sourceCode: document2.getText(selection),
-          range: selection
-        }];
-      } else {
-        const isConstructBased = constructs.some(
-          (c) => c.type === "Method" || c.type === "Function" || c.type === "Class"
-        );
-        targets = isConstructBased ? constructs : [{
-          sourceCode: document2.getText(),
-          range: new vscode2.Range(0, 0, document2.lineCount, 0)
-        }];
-      }
-      const importedConstructs = await extractImportedConstructs(document2);
-      vscode2.window.showInformationMessage("Starting Agent...");
-      let elementIndex = 0;
-      let completed = true;
-      for (const construct of targets) {
-        const documentation = await retrieve2(construct.name);
-        const contentString = documentation.map((doc) => doc[0].pageContent).join("\n\n\n");
-        console.log(`
+        const selection = editor.selection;
+        const hasSelection = selection && !selection.isEmpty;
+        const constructs = await findConstructs(document2);
+        let targets;
+        if (hasSelection) {
+          targets = [{
+            name: document2.getText(selection),
+            sourceCode: document2.getText(selection),
+            range: selection
+          }];
+        } else {
+          const isConstructBased = constructs.some(
+            (c) => c.type === "Method" || c.type === "Function" || c.type === "Class"
+          );
+          targets = isConstructBased ? constructs : [{
+            sourceCode: document2.getText(),
+            range: new vscode2.Range(0, 0, document2.lineCount, 0)
+          }];
+        }
+        fragmentsTotal = targets.length;
+        const importedConstructs = await extractImportedConstructs(document2);
+        vscode2.window.showInformationMessage("Starting Agent...");
+        let elementIndex = 0;
+        let completed = true;
+        for (const construct of targets) {
+          const documentation = await retrieve2(construct.name);
+          const contentString = documentation.map((doc) => doc[0].pageContent).join("\n\n\n");
+          console.log(`
 
  documentation = ${contentString}`);
-        const normalizedEndpoint = endpointUrl ? endpointUrl.trim().replace(/\/+$/, "") : "default";
-        const cacheKey = `${construct.sourceCode}${userMindString}|${resolvedLLMType}|${normalizedEndpoint}|${llmName}`;
-        const cached = normalizeOutputStructure(getCachedExplanation(cacheKey));
-        const cacheHit = cached.length > 0 && getMatchingExplanations(cached, document2.getText(construct.range)).length === cached.length;
-        let outputList = cached;
-        if (!cacheHit) {
-          let agentResponse;
-          try {
-            agentResponse = await agentInstance.invoke({
-              modelName: llmName,
-              inputCode: construct.sourceCode,
-              llmType: resolvedLLMType,
-              endpointUrl,
-              maxAttempts: 3,
-              userProfile: userMindString,
-              llmAPI,
-              importedConstructs,
-              documentationContext: contentString
-            });
-          } catch (error) {
-            console.error("Error during agent invocation:", error);
-            vscode2.window.showErrorMessage(`TARS failed to generate explanation: ${error.message || error}`);
-            return false;
+          const normalizedEndpoint = endpointUrl ? endpointUrl.trim().replace(/\/+$/, "") : "default";
+          const cacheKey = `${construct.sourceCode}${userMindString}|${resolvedLLMType}|${normalizedEndpoint}|${llmName}`;
+          const cached = normalizeOutputStructure(getCachedExplanation(cacheKey));
+          const cacheHit = cached.length > 0 && getMatchingExplanations(cached, document2.getText(construct.range)).length === cached.length;
+          let outputList = cached;
+          if (cacheHit) {
+            cachedFragments += 1;
+          } else {
+            llmInvocationsCount += 1;
+            const invocationCollector = [];
+            let agentResponse;
+            try {
+              agentResponse = await agentInstance.invoke({
+                modelName: llmName,
+                inputCode: construct.sourceCode,
+                llmType: resolvedLLMType,
+                endpointUrl,
+                maxAttempts: 3,
+                userProfile: userMindString,
+                llmAPI,
+                importedConstructs,
+                documentationContext: contentString,
+                usageCollector: invocationCollector
+              });
+            } catch (error) {
+              if (invocationCollector.length > 0) {
+                collectedUsages.push(...invocationCollector);
+              }
+              console.error("Error during agent invocation:", error);
+              vscode2.window.showErrorMessage(`TARS failed to generate explanation: ${error.message || error}`);
+              return await finalizeAndReturn(false);
+            }
+            if (invocationCollector.length > 0) {
+              collectedUsages.push(...invocationCollector);
+            } else if (agentResponse?.usageMetadata) {
+              collectedUsages.push(agentResponse.usageMetadata);
+            }
+            if (!agentResponse || !agentResponse["outputStructure"]) {
+              vscode2.window.showErrorMessage("TARS received an empty response from the model.");
+              return await finalizeAndReturn(false);
+            }
+            outputList = normalizeOutputStructure(agentResponse["outputStructure"]);
           }
-          if (!agentResponse || !agentResponse["outputStructure"]) {
-            vscode2.window.showErrorMessage("TARS received an empty response from the model.");
-            return false;
+          const matching = cacheHit ? outputList : getMatchingExplanations(outputList, document2.getText(construct.range));
+          if (matching.length === 0) {
+            vscode2.window.showErrorMessage("TARS received an unusable response: no explanation matches the code.");
+            completed = false;
+            continue;
           }
-          outputList = normalizeOutputStructure(agentResponse["outputStructure"]);
+          if (matching.length !== outputList.length) {
+            vscode2.window.showWarningMessage("TARS could only match part of the model's response to the code.");
+            hasPartialFragmentMatch = true;
+            completed = false;
+          } else if (!cacheHit) {
+            storeExplanation(cacheKey, matching);
+          }
+          fragmentsExplained += 1;
+          for (const element of matching) {
+            elementIndex += 1;
+            const explanation = element.description === "No exp" ? { ...element, description: "   " } : element;
+            extensionState.decorations.push(...decorateExplanation(editor, document2, explanation, elementIndex, element.text));
+            extensionState.decorationsVisible = true;
+          }
         }
-        const matching = cacheHit ? outputList : getMatchingExplanations(outputList, document2.getText(construct.range));
-        if (matching.length === 0) {
-          vscode2.window.showErrorMessage("TARS received an unusable response: no explanation matches the code.");
-          completed = false;
-          continue;
-        }
-        if (matching.length !== outputList.length) {
-          vscode2.window.showWarningMessage("TARS could only match part of the model's response to the code.");
-          completed = false;
-        } else if (!cacheHit) {
-          storeExplanation(cacheKey, matching);
-        }
-        for (const element of matching) {
-          elementIndex += 1;
-          const explanation = element.description === "No exp" ? { ...element, description: "   " } : element;
-          extensionState.decorations.push(...decorateExplanation(editor, document2, explanation, elementIndex, element.text));
-          extensionState.decorationsVisible = true;
-        }
+        return await finalizeAndReturn(completed);
+      } catch (unexpectedError) {
+        console.error("Unexpected error in explainCodeCommand:", unexpectedError);
+        vscode2.window.showErrorMessage(`TARS encountered an unexpected error: ${unexpectedError.message || unexpectedError}`);
+        return await finalizeAndReturn(false);
       }
-      return completed;
     }
     module2.exports = { explainCodeCommand: explainCodeCommand2 };
   }
@@ -151094,6 +151865,647 @@ var require_indexProjectDocumentsCommand = __commonJS({
   }
 });
 
+// src/commands/usageDashboardCommand.js
+var require_usageDashboardCommand = __commonJS({
+  "src/commands/usageDashboardCommand.js"(exports2, module2) {
+    var vscode2 = require("vscode");
+    var {
+      getUsageHistory,
+      clearUsageHistory,
+      summarizeUsageHistory
+    } = require_usageTracker();
+    var activeDashboardPanel = null;
+    function escapeHtml2(value) {
+      return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+    function formatDuration(ms) {
+      if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) {
+        return "N/A";
+      }
+      if (ms < 1e3) {
+        return `${Math.round(ms)} ms`;
+      }
+      return `${(ms / 1e3).toFixed(2)} s (${Math.round(ms)} ms)`;
+    }
+    function formatUsd(amount) {
+      if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) {
+        return "N/A";
+      }
+      if (amount === 0) {
+        return "$0.000000";
+      }
+      if (amount < 0.01) {
+        return `$${amount.toFixed(6)}`;
+      }
+      return `$${amount.toFixed(4)}`;
+    }
+    function formatTimestamp(isoString) {
+      if (!isoString) {
+        return "N/A";
+      }
+      const date = new Date(isoString);
+      if (Number.isNaN(date.getTime())) {
+        return escapeHtml2(isoString);
+      }
+      return escapeHtml2(date.toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC"));
+    }
+    function formatRecordCost(record) {
+      if (record.provider === "local" || record.costStatus === "not_applicable") {
+        return `<span class="muted" title="Local model: no cloud API billing">Not applicable (Local)</span>`;
+      }
+      if (record.costStatus === "unavailable" || record.estimatedCostUsd === null || record.estimatedCostUsd === void 0) {
+        return `<span class="badge badge-na" title="Missing token counts or model tariff">Unavailable</span>`;
+      }
+      const amountText = formatUsd(record.estimatedCostUsd);
+      const tariffNote = record.tariff ? `${record.tariff.displayName}: $${record.tariff.inputPer1M}/1M in, $${record.tariff.outputPer1M}/1M out${record.tariff.cachedInputPer1M !== null ? `, $${record.tariff.cachedInputPer1M}/1M cached` : ""}` : "No LLM call (cached)";
+      const partialBadge = record.costPartial || record.costStatus === "partial" ? ` <span class="badge badge-partial" title="Some LLM calls in this request did not report token usage">partial</span>` : "";
+      return `<span title="${escapeHtml2(tariffNote)}">${escapeHtml2(amountText)}</span>${partialBadge}`;
+    }
+    function formatSummaryTotalCost(costSummary) {
+      if (!costSummary || costSummary.status === "not_applicable") {
+        return {
+          primary: "Not applicable",
+          subtitle: "No paid cloud model requests recorded"
+        };
+      }
+      if (costSummary.status === "unavailable" || costSummary.totalUsd === null) {
+        return {
+          primary: "Unavailable",
+          subtitle: `Missing token counts or tariff (${costSummary.paidRequestsCount} cloud request${costSummary.paidRequestsCount === 1 ? "" : "s"})`
+        };
+      }
+      const formatted = formatUsd(costSummary.totalUsd);
+      if (costSummary.partial || costSummary.status === "partial") {
+        return {
+          primary: `${formatted} (Partial)`,
+          subtitle: `Computed on ${costSummary.pricedRequestsCount}/${costSummary.paidRequestsCount} paid requests with available data`
+        };
+      }
+      return {
+        primary: formatted,
+        subtitle: `Estimated across ${costSummary.pricedRequestsCount} paid cloud request${costSummary.pricedRequestsCount === 1 ? "" : "s"}`
+      };
+    }
+    function formatTokenCell(tokens, complete) {
+      if (tokens === null || tokens === void 0) {
+        return `<span class="badge badge-na" title="Token count not reported by model">N/A</span>`;
+      }
+      const partialTag = complete === false ? ` <span class="badge badge-partial" title="Incomplete token count across calls">partial</span>` : "";
+      return `${escapeHtml2(tokens.toLocaleString("en-US"))}${partialTag}`;
+    }
+    function renderTokenChart(records, fieldName, chartTitle, barClass) {
+      if (!records || records.length === 0) {
+        return `
+        <div class="chart-card">
+            <h3>${escapeHtml2(chartTitle)}</h3>
+            <p class="empty-note">No requests recorded yet.</p>
+        </div>`;
+      }
+      const chronological = [...records].reverse();
+      const numericValues = chronological.map((r) => typeof r[fieldName] === "number" && Number.isFinite(r[fieldName]) && r[fieldName] >= 0 ? r[fieldName] : null).filter((v) => v !== null);
+      const maxTokens = numericValues.length > 0 ? Math.max(...numericValues, 1) : 1;
+      const barsHtml = chronological.map((rec, idx) => {
+        const reqNumber = idx + 1;
+        const val = rec[fieldName];
+        const isMissing = val === null || val === void 0 || typeof val !== "number";
+        const isZero = !isMissing && val === 0;
+        const isPartial = !isMissing && rec.tokensComplete === false;
+        if (isMissing) {
+          return `
+            <div class="bar-slot missing-slot" data-token-state="missing" title="#${reqNumber} (${escapeHtml2(rec.modelName)}): N/A \u2014 token count not reported">
+                <div class="bar-missing-indicator">N/A</div>
+                <span class="bar-label">#${reqNumber}</span>
+            </div>`;
+        }
+        if (isZero) {
+          return `
+            <div class="bar-slot zero-slot" data-token-state="zero" title="#${reqNumber} (${escapeHtml2(rec.modelName)}): 0 tokens">
+                <div class="bar-value-top">0</div>
+                <div class="bar-zero-line ${barClass}"></div>
+                <span class="bar-label">#${reqNumber}</span>
+            </div>`;
+        }
+        const heightPct = Math.max(6, Math.round(val / maxTokens * 100));
+        const partialSuffix = isPartial ? " (partial)" : "";
+        return `
+        <div class="bar-slot value-slot" data-token-state="${isPartial ? "partial" : "known"}" title="#${reqNumber} (${escapeHtml2(rec.modelName)}): ${val} tokens${partialSuffix}">
+            <div class="bar-value-top">${val}</div>
+            <div class="bar-fill ${barClass}${isPartial ? " bar-partial" : ""}" style="height: ${heightPct}%;"></div>
+            <span class="bar-label">#${reqNumber}</span>
+        </div>`;
+      }).join("");
+      return `
+    <div class="chart-card">
+        <div class="chart-header">
+            <h3>${escapeHtml2(chartTitle)}</h3>
+            <div class="chart-legend">
+                <span><i class="legend-box ${barClass}"></i> Tokens</span>
+                <span><i class="legend-box legend-zero"></i> 0 tokens</span>
+                <span><i class="legend-box legend-missing"></i> Missing (N/A)</span>
+            </div>
+        </div>
+        <div class="chart-area">
+            ${barsHtml}
+        </div>
+    </div>`;
+    }
+    function renderTariffsSection(tariffsUsed) {
+      if (!Array.isArray(tariffsUsed) || tariffsUsed.length === 0) {
+        return `<p class="tariff-disclaimer">
+            Cost estimates apply only to paid cloud models when token counts and model tariffs are available. Estimates are indicative and not certified provider billing invoices.
+        </p>`;
+      }
+      const items = tariffsUsed.map((t) => {
+        const cachedPart = typeof t.cachedInputPer1M === "number" ? `, cached input $${t.cachedInputPer1M}/1M` : "";
+        return `<li><strong>${escapeHtml2(t.displayName)}</strong> (<code>${escapeHtml2(t.tariffId)}</code>): input $${t.inputPer1M}/1M${cachedPart}, output $${t.outputPer1M}/1M ${escapeHtml2(t.currency)} \u2014 <em>${escapeHtml2(t.source)}, as of ${escapeHtml2(t.asOf)}</em></li>`;
+      }).join("");
+      return `
+    <div class="tariffs-box">
+        <h4>Applied Pricing Tariffs (Estimates Only)</h4>
+        <ul>${items}</ul>
+        <p class="tariff-disclaimer">
+            Costs are local estimates computed from model token counts and the tariffs above, not certified billing amounts charged by the provider.
+        </p>
+    </div>`;
+    }
+    function renderUsageDashboardHtml(records = []) {
+      const summary = summarizeUsageHistory(records);
+      const totalCostDisplay = formatSummaryTotalCost(summary.cost);
+      const avgDurationText = summary.averageCompletedDurationMs !== null ? formatDuration(summary.averageCompletedDurationMs) : "N/A (no completed requests)";
+      const inputTotalText = summary.inputTokens.total !== null ? `${summary.inputTokens.total.toLocaleString("en-US")}${summary.inputTokens.partial ? " (Partial)" : ""}` : "N/A";
+      const outputTotalText = summary.outputTokens.total !== null ? `${summary.outputTokens.total.toLocaleString("en-US")}${summary.outputTokens.partial ? " (Partial)" : ""}` : "N/A";
+      const modelSummaryEntries = Object.entries(summary.modelCounts);
+      const modelsBreakdownHtml = modelSummaryEntries.length > 0 ? modelSummaryEntries.map(([label, count]) => `<span class="chip">${escapeHtml2(label)}: <strong>${count}</strong></span>`).join(" ") : `<span class="muted">No requests recorded</span>`;
+      const statusBadge = (status) => {
+        if (status === "completed") {
+          return `<span class="badge badge-ok">Completed</span>`;
+        }
+        if (status === "partial") {
+          return `<span class="badge badge-partial">Partially Completed</span>`;
+        }
+        return `<span class="badge badge-fail">Failed</span>`;
+      };
+      const tableRowsHtml = records.length > 0 ? records.map((rec, index) => {
+        const providerTag = rec.provider === "local" ? "Local" : rec.provider === "openai" ? "OpenAI" : "Unknown";
+        const cachedNote = `${rec.cachedFragments ?? 0} / ${rec.fragmentsTotal ?? 0}`;
+        return `
+            <tr>
+                <td>${records.length - index}</td>
+                <td>${formatTimestamp(rec.timestamp)}</td>
+                <td>${statusBadge(rec.status)}</td>
+                <td>${escapeHtml2(formatDuration(rec.durationMs))}</td>
+                <td><strong>${escapeHtml2(rec.modelName)}</strong> <span class="muted">(${providerTag})</span></td>
+                <td>${escapeHtml2(cachedNote)}</td>
+                <td>${escapeHtml2(String(rec.llmCalls ?? 0))}</td>
+                <td>${formatTokenCell(rec.inputTokens, rec.tokensComplete)}</td>
+                <td>${formatTokenCell(rec.outputTokens, rec.tokensComplete)}</td>
+                <td>${formatRecordCost(rec)}</td>
+            </tr>`;
+      }).join("") : `<tr><td colspan="10" class="empty-table">No Explain Code requests recorded. Run <strong>Explain Code</strong> on an active editor to populate statistics.</td></tr>`;
+      return `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TARS Usage Dashboard</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            padding: 20px 24px;
+            background-color: #1e1e1e;
+            color: #e6e6e6;
+            line-height: 1.45;
+        }
+        .header-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            border-bottom: 1px solid #333;
+            padding-bottom: 14px;
+            margin-bottom: 20px;
+        }
+        h1 {
+            margin: 0;
+            font-size: 22px;
+            color: #4fc3f7;
+        }
+        .subtitle {
+            font-size: 12px;
+            color: #aaaaaa;
+            margin-top: 4px;
+        }
+        .actions {
+            display: flex;
+            gap: 10px;
+        }
+        button {
+            padding: 8px 14px;
+            border-radius: 6px;
+            border: 1px solid #444;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .btn-refresh {
+            background-color: #2d2d2d;
+            color: #ffffff;
+        }
+        .btn-refresh:hover {
+            background-color: #3c3c3c;
+        }
+        .btn-reset {
+            background-color: #7a2020;
+            border-color: #a33333;
+            color: #ffffff;
+        }
+        .btn-reset:hover {
+            background-color: #962828;
+        }
+        .cards-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 14px;
+            margin-bottom: 18px;
+        }
+        .card {
+            background-color: #252526;
+            border: 1px solid #383838;
+            border-radius: 8px;
+            padding: 14px 16px;
+        }
+        .card-label {
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #9e9e9e;
+        }
+        .card-value {
+            font-size: 20px;
+            font-weight: 700;
+            margin-top: 6px;
+            color: #ffffff;
+        }
+        .card-sub {
+            font-size: 12px;
+            color: #b0b0b0;
+            margin-top: 4px;
+        }
+        .models-bar {
+            background-color: #252526;
+            border: 1px solid #383838;
+            border-radius: 8px;
+            padding: 12px 16px;
+            margin-bottom: 20px;
+            font-size: 13px;
+        }
+        .chip {
+            display: inline-block;
+            background-color: #333842;
+            border: 1px solid #495162;
+            border-radius: 14px;
+            padding: 3px 10px;
+            margin: 3px 4px 3px 0;
+            font-size: 12px;
+        }
+        .charts-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+            gap: 16px;
+            margin-bottom: 22px;
+        }
+        .chart-card {
+            background-color: #252526;
+            border: 1px solid #383838;
+            border-radius: 8px;
+            padding: 14px 16px;
+        }
+        .chart-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+        .chart-card h3 {
+            margin: 0;
+            font-size: 14px;
+            color: #dcdcdc;
+        }
+        .chart-legend {
+            display: flex;
+            gap: 10px;
+            font-size: 11px;
+            color: #b0b0b0;
+        }
+        .legend-box {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 2px;
+            vertical-align: middle;
+            margin-right: 3px;
+        }
+        .legend-zero {
+            background-color: transparent;
+            border-bottom: 2px solid #90caf9;
+        }
+        .legend-missing {
+            border: 1px dashed #777;
+        }
+        .chart-area {
+            display: flex;
+            align-items: flex-end;
+            gap: 6px;
+            height: 150px;
+            padding: 18px 6px 22px 6px;
+            border-bottom: 1px solid #3c3c3c;
+            overflow-x: auto;
+        }
+        .bar-slot {
+            flex: 1 0 22px;
+            max-width: 38px;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            align-items: center;
+            position: relative;
+        }
+        .bar-value-top {
+            font-size: 10px;
+            color: #bdbdbd;
+            margin-bottom: 3px;
+        }
+        .bar-fill {
+            width: 100%;
+            border-radius: 3px 3px 0 0;
+            min-height: 6px;
+        }
+        .bar-input {
+            background-color: #4fc3f7;
+        }
+        .bar-output {
+            background-color: #81c784;
+        }
+        .bar-partial {
+            opacity: 0.75;
+            border: 1px dashed #ffb74d;
+        }
+        .bar-zero-line {
+            width: 100%;
+            height: 3px;
+            border-radius: 2px;
+        }
+        .bar-missing-indicator {
+            width: 100%;
+            height: 36px;
+            border: 1px dashed #6e6e6e;
+            border-radius: 3px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 9px;
+            color: #9e9e9e;
+            background: repeating-linear-gradient(
+                45deg,
+                rgba(255, 255, 255, 0.02),
+                rgba(255, 255, 255, 0.02) 4px,
+                rgba(255, 255, 255, 0.06) 4px,
+                rgba(255, 255, 255, 0.06) 8px
+            );
+        }
+        .bar-label {
+            font-size: 10px;
+            color: #8e8e8e;
+            margin-top: 4px;
+        }
+        .table-wrapper {
+            background-color: #252526;
+            border: 1px solid #383838;
+            border-radius: 8px;
+            overflow-x: auto;
+            margin-bottom: 18px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12.5px;
+        }
+        th, td {
+            padding: 10px 12px;
+            text-align: left;
+            border-bottom: 1px solid #333;
+        }
+        th {
+            background-color: #2d2d30;
+            color: #cccccc;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        tr:hover td {
+            background-color: #2a2d2e;
+        }
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        .badge-ok {
+            background-color: #1e4620;
+            color: #a5d6a7;
+        }
+        .badge-partial {
+            background-color: #4d3b14;
+            color: #ffe082;
+        }
+        .badge-fail {
+            background-color: #5a1d1d;
+            color: #ef9a9a;
+        }
+        .badge-na {
+            background-color: #383838;
+            color: #bdbdbd;
+        }
+        .muted {
+            color: #9a9a9a;
+        }
+        .empty-table, .empty-note {
+            text-align: center;
+            padding: 24px;
+            color: #9e9e9e;
+        }
+        .tariffs-box {
+            background-color: #252526;
+            border: 1px solid #383838;
+            border-radius: 8px;
+            padding: 12px 16px;
+            font-size: 12px;
+            color: #cccccc;
+        }
+        .tariffs-box h4 {
+            margin: 0 0 8px 0;
+            color: #4fc3f7;
+            font-size: 13px;
+        }
+        .tariffs-box ul {
+            margin: 0 0 8px 18px;
+            padding: 0;
+        }
+        .tariff-disclaimer {
+            font-size: 11.5px;
+            color: #9e9e9e;
+            margin: 6px 0 0 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="header-bar">
+        <div>
+            <h1>TARS Usage Dashboard</h1>
+            <div class="subtitle">Local statistics for the latest ${summary.maxStoredRequests} Explain Code requests (no source code, prompts, explanations, or credentials stored)</div>
+        </div>
+        <div class="actions">
+            <button class="btn-refresh" onclick="refreshStats()">Refresh</button>
+            <button class="btn-reset" onclick="resetStats()">Reset Statistics</button>
+        </div>
+    </div>
+
+    <div class="cards-grid">
+        <div class="card">
+            <div class="card-label">Retained Requests</div>
+            <div class="card-value">${summary.totalRequests} / ${summary.maxStoredRequests}</div>
+            <div class="card-sub">Completed: ${summary.completedCount} \xB7 Partial: ${summary.partialCount} \xB7 Failed: ${summary.failedCount}</div>
+        </div>
+        <div class="card">
+            <div class="card-label">Avg Duration (Completed)</div>
+            <div class="card-value">${escapeHtml2(avgDurationText)}</div>
+            <div class="card-sub">Computed over ${summary.completedCount} completed request${summary.completedCount === 1 ? "" : "s"}</div>
+        </div>
+        <div class="card">
+            <div class="card-label">Cache &amp; LLM Calls</div>
+            <div class="card-value">${summary.totalCachedFragments} cached</div>
+            <div class="card-sub">${summary.totalFragments} total fragments \xB7 ${summary.totalLlmCalls} LLM calls</div>
+        </div>
+        <div class="card">
+            <div class="card-label">Tokens (In / Out)</div>
+            <div class="card-value">${escapeHtml2(inputTotalText)} / ${escapeHtml2(outputTotalText)}</div>
+            <div class="card-sub">Known on ${summary.inputTokens.knownRequests}/${summary.totalRequests} in \xB7 ${summary.outputTokens.knownRequests}/${summary.totalRequests} out</div>
+        </div>
+        <div class="card">
+            <div class="card-label">Estimated API Cost</div>
+            <div class="card-value">${escapeHtml2(totalCostDisplay.primary)}</div>
+            <div class="card-sub">${escapeHtml2(totalCostDisplay.subtitle)}</div>
+        </div>
+    </div>
+
+    <div class="models-bar">
+        <strong>Configured Models Used:</strong> ${modelsBreakdownHtml}
+    </div>
+
+    <div class="charts-grid">
+        ${renderTokenChart(records, "inputTokens", "Input Tokens (Retained Requests)", "bar-input")}
+        ${renderTokenChart(records, "outputTokens", "Output Tokens (Retained Requests)", "bar-output")}
+    </div>
+
+    <div class="table-wrapper">
+        <table>
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Timestamp</th>
+                    <th>Outcome</th>
+                    <th>Duration</th>
+                    <th>Configured Model</th>
+                    <th>Cached Fragments</th>
+                    <th>LLM Calls</th>
+                    <th>Input Tokens</th>
+                    <th>Output Tokens</th>
+                    <th>Estimated Cost</th>
+                </tr>
+            </thead>
+            <tbody>
+                ${tableRowsHtml}
+            </tbody>
+        </table>
+    </div>
+
+    ${renderTariffsSection(summary.cost.tariffsUsed)}
+
+    <script>
+        const vscode = acquireVsCodeApi();
+
+        function refreshStats() {
+            vscode.postMessage({ type: "refreshUsageStats" });
+        }
+
+        function resetStats() {
+            vscode.postMessage({ type: "clearUsageStats" });
+        }
+    </script>
+</body>
+</html>`;
+    }
+    function showUsageDashboardCommand2(context) {
+      if (activeDashboardPanel) {
+        activeDashboardPanel.webview.html = renderUsageDashboardHtml(getUsageHistory(context));
+        if (typeof activeDashboardPanel.reveal === "function") {
+          activeDashboardPanel.reveal(vscode2.ViewColumn.One);
+        }
+        return activeDashboardPanel;
+      }
+      const panel = vscode2.window.createWebviewPanel(
+        "tarsUsageDashboard",
+        "TARS Usage Dashboard",
+        vscode2.ViewColumn.One,
+        { enableScripts: true }
+      );
+      activeDashboardPanel = panel;
+      panel.webview.html = renderUsageDashboardHtml(getUsageHistory(context));
+      if (typeof panel.onDidDispose === "function") {
+        panel.onDidDispose(
+          () => {
+            if (activeDashboardPanel === panel) {
+              activeDashboardPanel = null;
+            }
+          },
+          void 0,
+          context?.subscriptions
+        );
+      }
+      panel.webview.onDidReceiveMessage(
+        async (message) => {
+          if (!message || typeof message !== "object") {
+            return;
+          }
+          if (message.type === "clearUsageStats") {
+            await clearUsageHistory(context);
+            panel.webview.html = renderUsageDashboardHtml(getUsageHistory(context));
+            vscode2.window.showInformationMessage("TARS usage statistics cleared.");
+          } else if (message.type === "refreshUsageStats") {
+            panel.webview.html = renderUsageDashboardHtml(getUsageHistory(context));
+          }
+        },
+        void 0,
+        context?.subscriptions
+      );
+      return panel;
+    }
+    function resetActiveDashboardPanelForTests() {
+      activeDashboardPanel = null;
+    }
+    module2.exports = {
+      showUsageDashboardCommand: showUsageDashboardCommand2,
+      renderUsageDashboardHtml,
+      resetActiveDashboardPanelForTests
+    };
+  }
+});
+
 // extension.js
 var vscode = require("vscode");
 var { explainCodeCommand } = require_explainCodeCommand();
@@ -151104,6 +152516,7 @@ var { toggleDecorations } = require_toggleDecorationsCommand();
 var { indexProjectCommand } = require_indexProjectDocumentsCommand();
 var { retrieve } = require_vectorRetriever();
 var { flushDB } = require_vectorStore();
+var { showUsageDashboardCommand } = require_usageDashboardCommand();
 function activate(context) {
   const commands = [
     {
@@ -151121,6 +152534,7 @@ function activate(context) {
     { name: "tars.configure-tars", callback: () => configureTars(context) },
     { name: "tars.flush-tars-config", callback: () => flushConfiguration(context) },
     { name: "tars.show-tars-config", callback: () => showConfig(context) },
+    { name: "tars.show-usage-dashboard", callback: () => showUsageDashboardCommand(context) },
     { name: "tars.help-command", callback: () => helpCommand(context) },
     { name: "tars.toggle-decorations", callback: () => toggleDecorations(context) },
     { name: "tars.index-project", callback: () => indexProjectCommand(context) },

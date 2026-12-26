@@ -1,13 +1,57 @@
 const { END, START } = require("@langchain/langgraph");
 const { StateGraph } = require("@langchain/langgraph");
 const { ChatPromptTemplate } = require("@langchain/core/prompts");
-const { LLMFactory } = require("./llmFactory");
+const { LLMFactory, runWithHttpUsageTap } = require("./llmFactory");
 const { PLANNING_SYSTEM_PROMPT, CRITIQUE_SYSTEM_PROMPT } = require("./agentUtils.js");
 const { doubleBraces, cleanLLMAnswer, formatTemplate, extractUsedConstructs } = require("./agentUtils.js")
 const { agentState, LLMType } = require("./agentState.js")
+const { normalizeInvocationUsage, aggregateInvocationUsages } = require("../utils/usageTracker.js")
 const { logger } = require("../utils/logger")
 const vscode = require('vscode');
 const { z } = require('zod')
+
+function extractStructuredPayloadAndUsage(invokeResult, httpUsages, startHttpIdx) {
+    let parsedPayload = invokeResult;
+    let lcUsage = null;
+
+    if (
+        invokeResult
+        && typeof invokeResult === "object"
+        && ("parsed" in invokeResult || "raw" in invokeResult)
+        && !Array.isArray(invokeResult.results)
+    ) {
+        lcUsage = invokeResult.raw?.usage_metadata ?? invokeResult.raw?.response_metadata?.tokenUsage ?? null;
+        if (invokeResult.parsingError) {
+            throw invokeResult.parsingError;
+        }
+        parsedPayload = invokeResult.parsed;
+    } else if (invokeResult && typeof invokeResult === "object" && invokeResult.usage_metadata) {
+        lcUsage = invokeResult.usage_metadata;
+    }
+
+    const capturedSlice = httpUsages.slice(startHttpIdx);
+    let normalized;
+    if (capturedSlice.length > 0) {
+        const perHttp = capturedSlice.map(raw => normalizeInvocationUsage(raw, null));
+        const agg = aggregateInvocationUsages(perHttp, capturedSlice.length);
+        normalized = {
+            inputTokens: agg.inputTokens,
+            outputTokens: agg.outputTokens,
+            cachedInputTokens: agg.cachedInputTokens,
+            tokensComplete: agg.tokensComplete
+        };
+    } else {
+        const single = normalizeInvocationUsage(null, lcUsage);
+        normalized = {
+            inputTokens: single.inputTokens,
+            outputTokens: single.outputTokens,
+            cachedInputTokens: single.cachedInputTokens,
+            tokensComplete: single.inputTokens !== null && single.outputTokens !== null
+        };
+    }
+
+    return { parsedPayload, usage: normalized };
+}
 
 async function planner(state) {
     const schema = z.object({
@@ -19,22 +63,33 @@ async function planner(state) {
         ).describe("A list of code snippets with their descriptions")
     }).describe("An object containing a list of results");
 
-    const client = state["endpointUrl"]
-        ? await LLMFactory.createLLM(
-            state["llmType"],
-            state["modelName"],
-            state["llmAPI"],
-            { endpointUrl: state["endpointUrl"] }
-        )
-        : await LLMFactory.createLLM(
-            state["llmType"],
-            state["modelName"],
-            state["llmAPI"]
-        );
+    const httpUsages = [];
+    const collector = Array.isArray(state["usageCollector"]) ? state["usageCollector"] : null;
+    const onHttpUsage = collector
+        ? (rawUsage) => {
+            httpUsages.push(rawUsage);
+        }
+        : null;
+
+    const client = await runWithHttpUsageTap(onHttpUsage, async () => (
+        state["endpointUrl"]
+            ? LLMFactory.createLLM(
+                state["llmType"],
+                state["modelName"],
+                state["llmAPI"],
+                { endpointUrl: state["endpointUrl"] }
+            )
+            : LLMFactory.createLLM(
+                state["llmType"],
+                state["modelName"],
+                state["llmAPI"]
+            )
+    ));
     const isLocal = state["llmType"] === LLMType.LOCAL;
+    const useIncludeRaw = Boolean(collector);
     const llm = isLocal
-        ? client.withStructuredOutput(schema)
-        : client.withStructuredOutput(schema, { strict: true });
+        ? (useIncludeRaw ? client.withStructuredOutput(schema, { includeRaw: true }) : client.withStructuredOutput(schema))
+        : client.withStructuredOutput(schema, useIncludeRaw ? { strict: true, includeRaw: true } : { strict: true });
 
     // from all the imports, extract only the ones actually used in the code we are analyzing
     const importedConstructsCode = extractUsedConstructs(state["inputCode"], state["importedConstructs"])
@@ -91,14 +146,48 @@ async function planner(state) {
     }
 
     let response;
+    const invocationUsages = [];
+    const recordAttemptUsage = (usageObj) => {
+        invocationUsages.push(usageObj);
+        if (collector) {
+            collector.push(usageObj);
+        }
+    };
 
+    const primaryHttpStart = httpUsages.length;
     try {
         const chain = prompt.pipe(llm);
-        response = await chain.invoke();
+        const rawInvokeResult = await chain.invoke();
+        const extracted = extractStructuredPayloadAndUsage(rawInvokeResult, httpUsages, primaryHttpStart);
+        response = extracted.parsedPayload;
+        recordAttemptUsage(extracted.usage);
     } catch (error) {
+        // Capture any HTTP usage reported before schema parsing or SDK error
+        if (httpUsages.length > primaryHttpStart) {
+            const perHttp = httpUsages.slice(primaryHttpStart).map(raw => normalizeInvocationUsage(raw, null));
+            const agg = aggregateInvocationUsages(perHttp, httpUsages.length - primaryHttpStart);
+            recordAttemptUsage({
+                inputTokens: agg.inputTokens,
+                outputTokens: agg.outputTokens,
+                cachedInputTokens: agg.cachedInputTokens,
+                tokensComplete: agg.tokensComplete
+            });
+        } else if (isLocal === false && collector) {
+            // Invocation attempted and failed without usage metadata
+            recordAttemptUsage({
+                inputTokens: null,
+                outputTokens: null,
+                cachedInputTokens: null,
+                tokensComplete: false
+            });
+        }
+
         if (isLocal) {
+            const fallbackHttpStart = httpUsages.length;
             try {
                 const rawResponse = await prompt.pipe(client).invoke();
+                const extractedFallback = extractStructuredPayloadAndUsage(rawResponse, httpUsages, fallbackHttpStart);
+                recordAttemptUsage(extractedFallback.usage);
                 const content = typeof rawResponse?.content === "string"
                     ? rawResponse.content
                     : JSON.stringify(rawResponse?.content ?? "");
@@ -107,6 +196,23 @@ async function planner(state) {
                 const normalized = Array.isArray(parsedJson) ? { results: parsedJson } : parsedJson;
                 response = schema.parse(normalized);
             } catch (fallbackError) {
+                if (httpUsages.length > fallbackHttpStart && invocationUsages.length === 0) {
+                    const perHttp = httpUsages.slice(fallbackHttpStart).map(raw => normalizeInvocationUsage(raw, null));
+                    const agg = aggregateInvocationUsages(perHttp, httpUsages.length - fallbackHttpStart);
+                    recordAttemptUsage({
+                        inputTokens: agg.inputTokens,
+                        outputTokens: agg.outputTokens,
+                        cachedInputTokens: agg.cachedInputTokens,
+                        tokensComplete: agg.tokensComplete
+                    });
+                } else if (collector && collector.length === 0) {
+                    recordAttemptUsage({
+                        inputTokens: null,
+                        outputTokens: null,
+                        cachedInputTokens: null,
+                        tokensComplete: false
+                    });
+                }
                 vscode.window.showErrorMessage(`Error during Local Agent execution: ${fallbackError.message || fallbackError}`);
                 throw new Error(fallbackError.message || String(fallbackError));
             }
@@ -115,6 +221,8 @@ async function planner(state) {
             throw new Error(error.message);
         }
     }
+
+    const plannerUsageSummary = aggregateInvocationUsages(invocationUsages, invocationUsages.length || 1);
 
     let responseString = response
     const list = response.results ?? [];
@@ -131,12 +239,16 @@ async function planner(state) {
     // responseString = cleanLLMAnswer(responseString)
 
     if (!responseString) {
-        return { inputCode: state["inputCode"] };
+        return {
+            inputCode: state["inputCode"],
+            usageMetadata: plannerUsageSummary
+        };
     }
     return {
         inputCode: state["inputCode"],
         outputString: newResponseString,
-        currentAttemptNumber: state["currentAttemptNumber"]
+        currentAttemptNumber: state["currentAttemptNumber"],
+        usageMetadata: plannerUsageSummary
     };
 }
 
