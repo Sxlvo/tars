@@ -1,65 +1,33 @@
 @startuml
-title TARS originale - Dipendenze LLM prima di CR1
-left to right direction
-skinparam linetype ortho
-skinparam classAttributeIconSize 0
-hide empty members
-hide circle
+title Dipendenze principali di TARS prima della CR1
+top to bottom direction
 skinparam shadowing false
 skinparam backgroundColor #FFFFFF
 skinparam defaultFontName Arial
-skinparam defaultFontSize 13
+skinparam defaultFontSize 17
 skinparam ArrowColor #526477
-skinparam NoteBackgroundColor #F5F7FA
-skinparam NoteBorderColor #CCD5DF
-skinparam componentBackgroundColor #EDF2F7
-skinparam componentBorderColor #526477
+skinparam nodesep 60
+skinparam ranksep 55
+hide empty members
+hide circle
+hide stereotype
 skinparam classBackgroundColor #EDF2F7
 skinparam classBorderColor #526477
-skinparam participantBackgroundColor #EDF2F7
-skinparam participantBorderColor #526477
 
-class "configureTarsCommand.js" as clsConfig <<module>> {
-  configureTars(context)
+class "explainCodeCommand" as clsExplain <<function>>
+class "planner" as clsPlanner <<function>>
+class "critiqueNode" as clsCritique <<function>> #CFCFCF
+class "LLMFactory" as clsFactory <<object literal>> #CFCFCF {
+  createLLM()
 }
-class "explainCodeCommand" as clsExplain <<function>> {
-  (context)
-}
-class "agentState" as clsState <<Annotation.Root>> {
-  modelName
-  llmType
-  llmAPI
-}
-class "planner" as clsPlanner <<function>> {
-  (state)
-}
-class "critiqueNode" as clsCritique <<function>> #F2F2F2 {
-  (state)
-}
-class "LLMFactory" as clsFactory <<object literal>> {
-  createLLM(llmType, modelName, apiKey)
-}
-class "ChatOpenAI" as clsChat <<library>> {
-  withStructuredOutput(schema, options)
-}
+class "ChatOpenAI" as clsChat <<library>>
 
-clsExplain ..> clsConfig
-clsExplain ..> clsState
-clsPlanner ..> clsState
+clsExplain ..> clsPlanner : tramite il grafo
 clsPlanner ..> clsChat
 clsCritique ..> clsFactory
 clsFactory ..> clsChat
 
-note bottom of clsConfig
-  globalState: tarsConfiguration
-  {llmName, llmType: "openai", apiKey}
-end note
-note bottom of clsCritique
-  Funzione definita ma nodo non registrato.
-end note
 legend bottom
-  I riquadri <<function>>, <<module>> e <<object literal>>
-  NON rappresentano classi JavaScript.
-  agentState mostra solo i campi LLM essenziali.
+  Grigio: presente nel codice ma non usato
 endlegend
 @enduml

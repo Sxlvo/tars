@@ -4,21 +4,27 @@ Le tre viste rappresentano il codice attuale, prima di CR1 e CR2. Sono selettive
 
 ## Component Diagram
 
-[component-diagram.puml](component-diagram.puml) contiene **otto componenti**. VS Code esegue i comandi registrati in `extension.js`; Commands raggruppa attivazione e comandi. Il comando di spiegazione usa configurazione, ToM, RAG e agente. Il planner crea direttamente `ChatOpenAI`. La dipendenza verso `LLMFactory` e tratteggiata perche appartiene a `critiqueNode()`, definita ma non collegata al grafo. La factory crea anch'essa `ChatOpenAI`.
+![Componenti di TARS prima delle modifiche](component-diagram.svg)
 
-Sono omessi cache, librerie interne, servizi esterni e collegamenti delle webview verso VS Code. Configurazione e ToM salvano rispettivamente `tarsConfiguration` e `userMind` in `context.globalState`; il comando legge questi dati e li passa all'agente. RAG usa `MemoryVectorStore` e `OllamaEmbeddings` locale, non Chroma.
+[component-diagram.puml](component-diagram.puml) contiene **sei componenti**. I comandi registrati in `extension.js` usano configurazione, profilo utente (Theory of Mind), RAG e agente. Il planner crea direttamente `ChatOpenAI`.
+
+Sono omessi `LLMFactory`, che si vede nella vista successiva, cache, librerie interne e servizi esterni. Configurazione e profilo sono salvati in `context.globalState` come `tarsConfiguration` e `userMind`; il comando li legge e li passa all'agente. RAG usa `MemoryVectorStore` e `OllamaEmbeddings` locale, non Chroma.
 
 ## Class Diagram
 
-[class-diagram.puml](class-diagram.puml) concentra la vista sulle dipendenze interessate da CR1. Gli stereotipi distinguono funzioni, modulo, oggetto letterale, struttura `Annotation.Root` e classe di libreria. `planner()` e `critiqueNode()` sono funzioni di `agent.js`, non classi; `LLMFactory` e un oggetto letterale. `agentState` mostra solo i tre campi relativi al modello.
+![Dipendenze principali prima della CR1](class-diagram.svg)
 
-Il comando prepara lo stato passato a `agentInstance.invoke()`; il planner ne legge i parametri e costruisce direttamente `ChatOpenAI`, applicando lo schema strutturato. Soltanto `critiqueNode()` chiama la factory. Il diagramma non aggiunge una dipendenza dal planner alla factory. La configurazione arriva al comando attraverso `globalState`, non attraverso una chiamata dal planner al modulo di configurazione.
+[class-diagram.puml](class-diagram.puml) mostra solo le dipendenze interessate da CR1. I riquadri non sono classi applicative: `planner()` e `critiqueNode()` sono funzioni di `agent.js`, `LLMFactory` è un oggetto letterale e `ChatOpenAI` viene da una libreria.
+
+Il planner costruisce direttamente `ChatOpenAI`. Soltanto `critiqueNode()` chiama la factory, ma il nodo non è collegato al grafo. Sono omessi `agentState`, che trasporta `modelName`, `llmType` e `llmAPI`, e il modulo di configurazione.
 
 ## Sequence Diagram
 
-[sequence-diagram.puml](sequence-diagram.puml) usa **sette partecipanti** e mostra il percorso riuscito con editor attivo, configurazione e profilo gia salvati e cache assente. Per ogni target, il comando recupera la documentazione, invoca il grafo e visualizza la spiegazione. Il partecipante `agent / planner` riassume il grafo compilato e le funzioni interne di `agent.js`; `chain.invoke()` indica la catena prompt-modello che invoca `ChatOpenAI`. Il messaggio finale a VS Code sintetizza la chiamata a `decorateExplanation()` e le successive API di decorazione.
+![Explain Code prima delle modifiche](sequence-diagram.svg)
 
-Sono omessi apertura delle webview, gestione errori, cache, compilazione del grafo, dettagli del prompt e indicizzazione PDF. La cache viene controllata dopo il retrieval; se presente, evita la generazione LLM. Non e rappresentato alcun ciclo di self-refinement, perche non e attivo.
+[sequence-diagram.puml](sequence-diagram.puml) usa **quattro partecipanti** e mostra il percorso riuscito con editor attivo, configurazione e profilo già salvati e cache assente. `Planner` riassume il grafo compilato e le funzioni interne di `agent.js`, compreso il client `ChatOpenAI`.
+
+Sono omessi apertura delle webview, gestione errori, cache, controllo della sintassi, dettagli del prompt e indicizzazione PDF. La cache viene controllata dopo il retrieval; se la spiegazione è presente, evita la generazione LLM. Non è rappresentato alcun ciclo di self-refinement, perché non è attivo.
 
 ## Precisazioni sul codice originale
 
@@ -48,7 +54,7 @@ Repository root: Sxlvo/tars
 
 ## Impaginazione e verifica
 
-Colori sobri, nomi brevi e identificatori univoci. Le viste statiche usano orientamento da sinistra a destra e collegamenti ortogonali; la sequenza usa l'ordine temporale verticale UML. Le viste sono pensate per essere inserite singolarmente in una pagina A4 orizzontale, preferibilmente esportate in SVG e scalate mantenendo le proporzioni.
+Colori sobri, nomi brevi e identificatori univoci. Le viste statiche si leggono dall'alto verso il basso; la sequenza usa l'ordine temporale verticale UML. Le viste sono pensate per essere inserite singolarmente in una pagina A4 orizzontale, esportate in SVG e scalate mantenendo le proporzioni.
 
 Verifica locale con PlantUML 1.2026.2:
 
@@ -62,4 +68,4 @@ Per esportare con un'installazione PlantUML disponibile:
 plantuml -tsvg docs/reverse-engineering/*.puml
 ```
 
-La verifica e il rendering di controllo vengono eseguiti localmente, senza inviare i diagrammi a servizi esterni. Gli output di controllo sono temporanei; i file versionabili restano i tre `.puml` e questo README. Il codice applicativo non viene modificato.
+La verifica e il rendering di controllo vengono eseguiti localmente, senza inviare i diagrammi a servizi esterni. Gli output di controllo sono temporanei; i file versionabili sono i tre `.puml`, gli `.svg` generati da questi e questo README. Il codice applicativo non viene modificato.

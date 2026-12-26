@@ -66,93 +66,17 @@ L'attività di Reverse Engineering ([Issue #3](https://github.com/Sxlvo/tars/iss
 
 #### Vista a Componenti ([`component-diagram.puml`](../reverse-engineering/component-diagram.puml))
 
-```mermaid
-flowchart LR
-    VS["VS Code"] --> CMD["Commands\n(extension.js, explainCodeCommand.js)"]
-    CMD --> CFG["Configurazione LLM\n(configureTarsCommand.js)"]
-    CMD --> TOM["Theory of Mind\n(tomCommand.js)"]
-    CMD --> RAG["RAG\n(vectorDB/*)"]
-    CMD --> AGT["Agent / Planner\n(agent.js)"]
-    AGT --> CHAT["ChatOpenAI\n(@langchain/openai)"]
-    AGT -. "solo critiqueNode() inattivo" .-> FAC["LLMFactory\n(llmFactory.js)"]
-    FAC --> CHAT
-```
+![Componenti di TARS prima delle modifiche](../reverse-engineering/component-diagram.svg)
 
 #### Vista delle Dipendenze LLM pre-CR1 ([`class-diagram.puml`](../reverse-engineering/class-diagram.puml))
 
-```mermaid
-classDiagram
-    direction LR
-    class configureTarsCommand {
-        <<module>>
-        +configureTars(context)
-    }
-    class explainCodeCommand {
-        <<function>>
-        +(context)
-    }
-    class agentState {
-        <<Annotation.Root>>
-        +modelName
-        +llmType
-        +llmAPI
-    }
-    class planner {
-        <<function>>
-        +(state)
-    }
-    class critiqueNode {
-        <<function - inactive>>
-        +(state)
-    }
-    class LLMFactory {
-        <<object literal>>
-        +createLLM(llmType, modelName, apiKey)
-    }
-    class ChatOpenAI {
-        <<library>>
-        +withStructuredOutput(schema, options)
-    }
+![Dipendenze principali prima della CR1](../reverse-engineering/class-diagram.svg)
 
-    explainCodeCommand ..> configureTarsCommand
-    explainCodeCommand ..> agentState
-    planner ..> agentState
-    planner ..> ChatOpenAI : new ChatOpenAI() diretto
-    critiqueNode ..> LLMFactory
-    LLMFactory ..> ChatOpenAI
-```
+Gli elementi grigi sono presenti nel codice ma non usati.
 
 #### Vista Dinamica di Generazione Spiegazione ([`sequence-diagram.puml`](../reverse-engineering/sequence-diagram.puml))
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant VS as VS Code
-    participant CMD as explainCodeCommand
-    participant GS as globalState
-    participant RAG as RAG
-    participant AGT as agent / planner
-    participant CHAT as ChatOpenAI
-    participant API as OpenAI API
-
-    VS->>CMD: tars.explain-code
-    CMD->>GS: get(tarsConfiguration), get(userMind)
-    GS-->>CMD: modello, chiave, profilo
-    CMD->>CMD: estrae costrutti e import
-    loop per ogni target non in cache
-        CMD->>RAG: retrieve(construct.name)
-        RAG-->>CMD: documentazione
-        CMD->>AGT: invoke(state)
-        AGT->>CHAT: new ChatOpenAI() + withStructuredOutput()
-        AGT->>CHAT: chain.invoke()
-        CHAT->>API: richiesta HTTP
-        API-->>CHAT: risposta JSON
-        CHAT-->>AGT: results: [{text, description}]
-        AGT->>AGT: syntaxCheckNode(state)
-        AGT-->>CMD: outputStructure
-        CMD->>VS: decorateExplanation()
-    end
-```
+![Explain Code prima delle modifiche](../reverse-engineering/sequence-diagram.svg)
 
 ### 2.3 Criticità Architetturali Emerse dal Reverse Engineering
 
@@ -252,25 +176,18 @@ Per ciascuna Change Request è stata svolta un'analisi d'impatto formale in Mile
 ### 6.4 Architettura Finale Evoluta (Post CR1 + CR2 + CR3)
 
 ```mermaid
-flowchart LR
-    VS["VS Code\nCommand Palette & Editor"] --> EXT["extension.js"]
-    EXT --> EXP["explainCodeCommand.js"]
-    EXT --> CFG["configureTarsCommand.js\n(OpenAI Cloud / Local Endpoint)"]
-    EXT --> TOM["tomCommand.js"]
-    EXT --> DSH["usageDashboardCommand.js\n(TARS: Show Usage Dashboard)"]
-
-    EXP --> CACHE["cache.js\n(Model-Aware Key)"]
-    EXP --> RAG["vectorDB/*"]
-    EXP --> AGT["agent.js\n(plannerNode -> syntaxCheck)"]
-    EXP --> TRK["usageTracker.js\n(globalState: max 50 reqs)"]
-
-    AGT --> FAC["llmFactory.js\n(OPENAI / LOCAL + HTTP Usage Tap)"]
-    FAC --> CLOUD["OpenAI Cloud API"]
-    FAC --> LOCAL["Local OpenAI-Compatible API\n(Ollama / LM Studio)"]
-
-    TRK --> PRC["pricing.js\n(Tariffs & Cost Estimator)"]
-    DSH --> TRK
+flowchart TB
+    EXP["Explain Code"] --> CACHE["Cache"]
+    EXP --> AGT["Planner"]
+    EXP --> TRK["Statistiche"]
+    DSH["Dashboard"] --> TRK
+    AGT --> FAC["LLMFactory"]
+    FAC --> CLOUD["OpenAI"]
+    FAC --> LOCAL["Server locale"]
+    TRK --> PRC["Prezzi"]
 ```
+
+Il diagramma mostra solo le parti toccate dalle tre CR. Configurazione, profilo utente e RAG restano collegati a `Explain Code` come nell'architettura originale.
 
 ### 6.5 Evoluzione dei Modelli di Design
 
