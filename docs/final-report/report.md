@@ -26,6 +26,7 @@
 7. [Testing After-Change, Regressione e Validazione Criteri di Accettazione](#7-testing-after-change-regressione-e-validazione-criteri-di-accettazione)
 8. [Workflow GitHub, Gestione Configurazione e Tracciabilità](#8-workflow-github-gestione-configurazione-e-tracciabilità)
 9. [Limitazioni Note e Sviluppi Futuri](#9-limitazioni-note-e-sviluppi-futuri)
+10. [Bilancio del Progetto](#10-bilancio-del-progetto)
 
 ---
 
@@ -186,6 +187,16 @@ Le tre Change Request del progetto (descritte anche nel documento ufficiale [`do
 | **CR2** | [Issue #2](https://github.com/Sxlvo/tars/issues/2) | *Support for Local Open-Weight LLMs* | Estendere la configurazione, la factory e l'agente per collegare TARS a server locali OpenAI-compatible (**Ollama**, **LM Studio**) con endpoint e modello configurabili, chiave locale opzionale, separazione delle credenziali e della cache, gestione errori e fallback per output strutturati. |
 | **CR3** | [Issue #9](https://github.com/Sxlvo/tars/issues/9) | *Dashboard locale delle statistiche di utilizzo* | Introdurre il comando **`TARS: Show Usage Dashboard`** per consultare localmente le ultime 50 richieste di `Explain Code`: riepilogo esiti (`completed`, `partial`, `failed`), durate e durata media delle completate, modelli, frammenti da cache, grafici token di input/output (distinguendo valori noti, zero e mancanti), stima costi API con tariffe esplicitate e totali parziali, persistenza locale, privacy rigorosa e azzeramento. |
 
+### 4.1 Approvazione delle Change Request
+
+Il [documento delle Change Request](../ISTA%20-%20Lepore%20Passarelli%20-%20Change%20Request.pdf) è stato creato il 12 novembre 2026 ed è nel repository dal commit `db521d7` del 13 novembre. Il processo del corso prevede l'invio al docente e al tutor prima dell'implementazione.
+
+| CR | Inviata a | Data di invio | Data di approvazione | Osservazioni ricevute | Riferimento (email o colloquio) |
+|---|---|---|---|---|---|
+| **CR1** | [da completare] | [da completare] | [da completare] | [da completare] | [da completare] |
+| **CR2** | [da completare] | [da completare] | [da completare] | [da completare] | [da completare] |
+| **CR3** | [da completare] | [da completare] | [da completare] | [da completare] | [da completare] |
+
 ---
 
 ## 5. Analisi d'Impatto (SIS, Propagazione e CIS)
@@ -197,8 +208,8 @@ Per ciascuna Change Request è stata svolta un'analisi d'impatto formale in Mile
 | CR | Documento d'Analisi | Starting Impact Set (SIS) | Principali Ripple Effects Individuati | Candidate Impact Set (CIS) |
 |---|---|---|---|---|
 | **CR1** | [`cr1-impact-analysis.md`](../impact-analysis/cr1-impact-analysis.md) | `src/agent/agent.js`, `src/agent/llmFactory.js` | Collegando il planner alla factory, il bug latente `llmType === "api"` in `explainCodeCommand.js` avrebbe fatto fallire tutte le configurazioni OpenAI salvate (`"openai"`). Necessario `await` su `createLLM()` e mantenimento di `withStructuredOutput(schema, { strict: true })`. | `src/agent/agent.js`, `src/commands/explainCodeCommand.js`, verifica di `llmFactory.js`, `configureTarsCommand.js`, `agentState.js`, più nuovi test `test/cr1/`. |
-| **CR2** | [`cr2-impact-analysis.md`](../impact-analysis/cr2-impact-analysis.md) | `src/commands/configureTarsCommand.js`, `src/agent/llmFactory.js` | Propagazione di `endpointUrl` attraverso `explainCodeCommand` $\rightarrow$ `agentState` $\rightarrow$ `planner` $\rightarrow$ `LLMFactory` (`configuration.baseURL`); separazione delle credenziali cloud/local; inclusione di `llmType`, `endpointUrl` e `llmName` nella chiave di cache; fallback di parsing JSON per modelli locali senza `strict: true`; correzione della notifica `"Task Completed!"` su errori o primo avvio. | `configureTarsCommand.js`, `llmFactory.js`, `explainCodeCommand.js`, `agentState.js`, `agent.js`, `extension.js`, più test `test/cr2/`. |
-| **CR3** | [`cr3-impact-analysis.md`](../impact-analysis/cr3-impact-analysis.md) | `src/commands/explainCodeCommand.js`, `src/agent/agent.js`, `package.json`, `extension.js` | `withStructuredOutput` in `@langchain/openai` 0.4.9 nasconde i metadati se non si usa `includeRaw: true`, scarta gli zeri espliciti in `usage_metadata` e perde i token consumati se il JSON fallisce il parsing dello schema. Necessario intercettare `usage` dal trasporto HTTP in `llmFactory.js` in modo isolato per invocazione, propagare i consumi senza alterare `outputStructure`, distinguere `0` da `null` nei grafici/totali e serializzare scritture/reset su `globalState`. | `package.json`, `extension.js`, `explainCodeCommand.js`, `agent.js`, `agentState.js`, `llmFactory.js`, nuovi moduli `pricing.js`, `usageTracker.js`, `usageDashboardCommand.js`, più test `test/cr3/`. |
+| **CR2** | [`cr2-impact-analysis.md`](../impact-analysis/cr2-impact-analysis.md) | `src/commands/configureTarsCommand.js`, `src/agent/llmFactory.js` | Propagazione di `endpointUrl` attraverso `explainCodeCommand` $\rightarrow$ `agentState` $\rightarrow$ `planner` $\rightarrow$ `LLMFactory` (`configuration.baseURL`); separazione delle credenziali cloud/local; inclusione di `llmType`, `endpointUrl` e `llmName` nella chiave di cache; fallback di parsing JSON per modelli locali senza `strict: true`; correzione della notifica `"Task Completed!"` su errori o primo avvio. | `configureTarsCommand.js`, `llmFactory.js`, `explainCodeCommand.js`, `agentState.js`, `agent.js`; verifica di `cache.js`, `extensionUtils.js` ed `extension.js`; test CR1, nuovi test `test/cr2/` e README. |
+| **CR3** | [`cr3-impact-analysis.md`](../impact-analysis/cr3-impact-analysis.md) | `src/commands/explainCodeCommand.js`, `src/agent/agent.js`, `package.json`, `extension.js` | `withStructuredOutput` in `@langchain/openai` 0.4.9 nasconde i metadati se non si usa `includeRaw: true`, scarta gli zeri espliciti in `usage_metadata` e perde i token consumati se il JSON fallisce il parsing dello schema. Necessario intercettare `usage` dal trasporto HTTP in `llmFactory.js` in modo isolato per invocazione, propagare i consumi senza alterare `outputStructure`, distinguere `0` da `null` nei grafici/totali e serializzare scritture/reset su `globalState`. | `package.json`, `extension.js`, `explainCodeCommand.js`, `agent.js`, `agentState.js`, `llmFactory.js`, nuovi moduli `pricing.js`, `usageTracker.js`, `usageDashboardCommand.js`; verifica di `cache.js`, `extensionUtils.js`, configurazione, RAG e Theory of Mind; test CR1 e nuovi test `test/cr3/`. |
 
 ---
 
@@ -261,11 +272,19 @@ flowchart LR
     DSH --> TRK
 ```
 
+### 6.5 Evoluzione dei Modelli di Design
+
+I diagrammi delle classi e di sequenza dopo le modifiche, con il confronto rispetto a quelli del reverse engineering, sono in [`docs/design-evolution/`](../design-evolution/README.md).
+
+- **Classi e dipendenze**: il planner dipende da `LLMFactory` e non crea più `ChatOpenAI`; tre moduli nuovi separano raccolta dei consumi, tariffe e visualizzazione.
+- **Sequenza di `Explain Code`**: validazione della configurazione, cache distinta per modello, ripiego per i modelli locali e registrazione finale della richiesta.
+- **Sequenza della dashboard**: legge lo storico senza passare dall'agente o dal modello.
+
 ---
 
 ## 7. Testing After-Change, Regressione e Validazione Criteri di Accettazione
 
-L'intera documentazione di verifica post-intervento ([Issue #7](https://github.com/Sxlvo/tars/issues/7)) è articolata nei tre deliverable:
+L'intera documentazione di verifica post-intervento ([Issue #7](https://github.com/Sxlvo/tars/issues/7)) segue la strategia del [Test Plan](../testing/test-plan.md), che fissa criterio di adeguatezza, strumenti e approccio di regressione (*retest-all* per i test automatici). È articolata in tre deliverable:
 1. [`docs/testing/after-change-test-specification.md`](../testing/after-change-test-specification.md)
 2. [`docs/testing/after-change-test-execution.md`](../testing/after-change-test-execution.md)
 3. [`docs/testing/regression-test-execution.md`](../testing/regression-test-execution.md)
@@ -276,6 +295,8 @@ L'intera documentazione di verifica post-intervento ([Issue #7](https://github.c
 |---|:---:|:---:|:---:|:---:|---|
 | **Before-Change (Baseline M1)** | 25 | 10 + 1 E2E OpenAI | 22 (88%) | 3 | Rilevati bug `eslint dist/`, bug `llmType` e assenza LLM locali |
 | **After-Change + Regressione (M3/M4)** | **46** (17 invariati, 8 aggiornati, 21 nuovi) | **38 subtest automatici** + prove E2E reali | **46 (100%)** | **0** | `0` errori lint, build dev/prod OK, OpenAI + Ollama + LM Studio + Dashboard CR3 validati |
+
+**Prove con modelli reali.** Le esecuzioni documentate risalgono al 18 ottobre per OpenAI, sulla baseline, e all'8 dicembre per Ollama e LM Studio, sul commit `d82ecc6`. La ripetizione sulla versione finale va registrata nella [sezione 7 del Test Plan](../testing/test-plan.md#7-procedura-e-criteri).
 
 ### 7.2 Verifica Puntuale dei Criteri di Accettazione delle Tre Change Request
 
@@ -322,3 +343,53 @@ Il lavoro del team è stato gestito sul repository GitHub [`Sxlvo/tars`](https:/
 1. **Metadati di utilizzo dipendenti dal runtime locale**: Mentre le API cloud OpenAI restituiscono sistematicamente l'oggetto `usage` completo, alcuni server locali o adapter OpenAI-compatible possono omettere il conteggio dei token. La dashboard gestisce nativamente tale eventualità segnalando i valori mancanti come `N/A` senza alterare le medie o falsare gli zeri.
 2. **Stime tariffarie indicative**: Le stime in USD nella dashboard riflettono il listino pubblico standard configurato in `src/utils/pricing.js` e i token osservati dall'estensione; non costituiscono rendicontazione contabile certificata del provider cloud.
 3. **Sottosistema RAG e Self-Refinement**: Coerentemente con il perimetro delle tre Change Request, gli embeddings del modulo RAG opzionale restano gestiti dal componente originale `embeddingsModel.js` (fuori dal conteggio token delle spiegazioni di `Explain Code`) e il ciclo di auto-critica (`critiqueNode`), già disabilitato nel progetto originale, è stato mantenuto inattivo per preservare la baseline comportamentale e contenere latenza e consumo di token. Eventuali evoluzioni future potranno riattivare opzionalmente il nodo di critica tracciandone i consumi come invocazioni aggiuntive nello stesso `usageCollector` già predisposto.
+
+---
+
+## 10. Bilancio del Progetto
+
+### 10.1 Sforzo Speso
+
+Le ore non sono state registrate nel repository e vanno indicate dagli autori.
+
+| Attività | Periodo documentato | Ore Lepore | Ore Passarelli |
+|---|---|:---:|:---:|
+| Comprensione e reverse engineering | 16 ottobre 2026 | [da completare] | [da completare] |
+| Baseline testing | 18 ottobre 2026 | [da completare] | [da completare] |
+| Definizione delle Change Request | 14 ottobre - 13 novembre 2026 | [da completare] | [da completare] |
+| Analisi d'impatto | 1 - 6 dicembre 2026 | [da completare] | [da completare] |
+| CR1: implementazione e test | 4 dicembre 2026 | [da completare] | [da completare] |
+| CR2: implementazione e test | 7 - 8 dicembre 2026 | [da completare] | [da completare] |
+| CR3: implementazione e test | [da completare] - 26 dicembre 2026 | [da completare] | [da completare] |
+| Documentazione finale | 26 dicembre 2026 | [da completare] | [da completare] |
+| **Totale** | | [da completare] | [da completare] |
+
+I periodi derivano dalle date di commit, issue e documenti: indicano quando il lavoro è stato consegnato, non quanto è durato.
+
+### 10.2 Bug Riscontrati
+
+| Bug | Origine | Prima evidenza documentata | Soluzione |
+|---|---|---|---|
+| La configurazione salva `"openai"`, ma `Explain Code` riconosce solo `"api"` e passa il tipo Ollama. | Originale | Baseline, `TC-CFG-06` | CR1, `cf77b63` |
+| Il codice importa `@langchain/OpenAI` invece di `@langchain/openai`: su un file system che distingue le maiuscole il modulo non viene trovato. | Originale | Modifica delle importazioni nella CR1 | CR1, `cf77b63` |
+| `npm run lint` fallisce perché analizza anche il bundle in `dist/`. | Originale | Baseline, `TC-ENV-03` | `890e54a` |
+| La cache ignora il modello: dopo un cambio può riproporre la spiegazione precedente. | Originale | Analisi d'impatto della CR2 | CR2, `e36d57e` |
+| Dopo un errore il comando legge una risposta assente e può comunque mostrare «Task Completed!». | Originale | Analisi d'impatto della CR2 | `d82ecc6` |
+| Una sola chiave salvata per entrambi i fornitori: la chiave OpenAI poteva arrivare al server locale. | Prima versione della CR2 | Commit di correzione | `d82ecc6`, credenziali separate |
+| Una spiegazione estranea al codice poteva essere salvata in cache. | Originale | Commit di correzione | `890e54a` |
+| LangChain perde gli zeri espliciti e i consumi delle risposte fuori schema. | Libreria `@langchain/openai` 0.4.9 | Prova simulata nell'analisi della CR3 | CR3, lettura di `usage` dalla risposta HTTP |
+| Una risposta strutturata non valida produce un errore interno incomprensibile. | Prima versione della CR3 | Controllo finale | `9e99cee`, messaggio esplicito e test |
+
+**Problema aperto.** TARS chiede fino a 10.000 token di risposta. GPT-4 Turbo e GPT-3.5 Turbo ne accettano al massimo 4.096, quindi è probabile che rifiutino la richiesta. Il limite era già nel codice originale e il caso non è stato provato con una chiave reale.
+
+### 10.3 Deviazioni dal Piano
+
+| Previsto | Realizzato | Motivo |
+|---|---|---|
+| CR2 limitata a Ollama con un client dedicato, nella proposta iniziale del gruppo (14 ottobre). | Qualunque server compatibile con OpenAI, verificato con Ollama e LM Studio. | [da confermare] Lo stesso client `ChatOpenAI` serve entrambi i server cambiando indirizzo. |
+| CR3 come nuova schermata di configurazione, nella proposta iniziale. | Dashboard delle statistiche ([Issue #9](https://github.com/Sxlvo/tars/issues/9), 9 novembre). La scelta del fornitore è entrata nella CR2. | [da completare] |
+| `llmFactory.js` solo da verificare nella CR1. | Modificata l'importazione di `ChatOpenAI`. | Il nome del pacchetto aveva una maiuscola errata. |
+| `extension.js` da verificare nella CR2, ed eventualmente adeguare. | Modificato. | `Explain Code` ora restituisce un esito che decide la notifica finale. |
+| Test Plan prima della baseline, come indicato dal corso. | Strategia distribuita nelle specifiche e raccolta nel [Test Plan](../testing/test-plan.md) a fine progetto. | [da completare] |
+
+Nelle tre CR, tutti i file applicativi in `src/` e `extension.js` modificati erano compresi nel rispettivo CIS.

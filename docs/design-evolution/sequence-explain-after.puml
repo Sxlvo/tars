@@ -1,0 +1,34 @@
+@startuml
+title Explain Code dopo le tre CR
+hide footbox
+autonumber
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 17
+skinparam ArrowColor #526477
+skinparam participantBackgroundColor #EDF2F7
+skinparam participantBorderColor #526477
+
+participant "Explain Code" as seqCommand
+participant "Cache" as seqCache
+participant "Planner" as seqAgent
+participant "LLMFactory" as seqFactory
+participant "OpenAI o\nserver locale" as seqAPI
+participant "Statistiche" as seqTracker #D9F0E3
+
+seqCommand -> seqCommand : valida la configurazione
+loop per ogni frammento
+  seqCommand -> seqCache : cerca la spiegazione
+  opt non è in cache
+    seqCommand -> seqAgent : chiede la spiegazione
+    seqAgent -> seqFactory : createLLM()
+    seqFactory --> seqAgent : client
+    seqAgent -> seqAPI : invia la richiesta
+    seqAPI --> seqAgent : risposta e consumi
+    seqAgent --> seqCommand : spiegazione e consumi
+    seqCommand -> seqCache : salva se corrisponde al codice
+  end
+end
+seqCommand -> seqTracker : registra esito, durata e token
+@enduml

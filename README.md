@@ -35,7 +35,7 @@ It combines **Theory of Mind (Perspective Taking)**, optional **RAG documentatio
 ### 1. Install or Run from Source
 
 #### Install from `.vsix`
-Open the Command Palette (`Cmd+Shift+P` on macOS / `Ctrl+Shift+P` on Windows & Linux), run **`Extensions: Install from VSIX`**, and select the `.vsix` package.
+Open the Command Palette (`Cmd+Shift+P` on macOS / `Ctrl+Shift+P` on Windows & Linux), run **`Extensions: Install from VSIX`**, and select [`misc/tars-0.0.2.vsix`](misc/tars-0.0.2.vsix).
 
 #### Development & Build from Source
 ```bash
@@ -108,6 +108,8 @@ Full software engineering documentation produced for the evolution of TARS is av
 
 - **Reverse Engineering & UML Diagrams**: [`docs/reverse-engineering/`](docs/reverse-engineering/README.md)
 - **Change Request Impact Analyses (CR1, CR2, CR3)**: [`docs/impact-analysis/`](docs/impact-analysis/)
+- **Design Evolution (class and sequence diagrams after the changes)**: [`docs/design-evolution/`](docs/design-evolution/README.md)
+- **Test Plan**: [`docs/testing/test-plan.md`](docs/testing/test-plan.md)
 - **Before-Change, After-Change & Regression Test Reports**: [`docs/testing/`](docs/testing/)
 - **Final Technical Report**: [`docs/final-report/report.md`](docs/final-report/report.md)
 

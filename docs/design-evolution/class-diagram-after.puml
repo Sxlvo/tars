@@ -1,0 +1,43 @@
+@startuml
+title Dipendenze principali di TARS dopo le tre CR
+top to bottom direction
+skinparam classAttributeIconSize 0
+skinparam nodesep 45
+skinparam ranksep 55
+hide empty members
+hide circle
+hide stereotype
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 17
+skinparam ArrowColor #526477
+skinparam classBackgroundColor #EDF2F7
+skinparam classBorderColor #526477
+
+class "explainCodeCommand" as clsExplain <<function>> #FFF3CD
+class "usageDashboardCommand" as clsDash <<module>> #D9F0E3
+class "planner" as clsPlanner <<function>> #FFF3CD
+class "usageTracker" as clsTracker <<module>> #D9F0E3 {
+  recordUsageRequest()
+  getUsageHistory()
+}
+class "LLMFactory" as clsFactory <<module>> #FFF3CD {
+  createLLM()
+}
+class "pricing" as clsPricing <<module>> #D9F0E3 {
+  estimateRequestCost()
+}
+class "ChatOpenAI" as clsChat <<library>>
+
+clsExplain ..> clsPlanner : tramite il grafo
+clsExplain ..> clsTracker
+clsDash ..> clsTracker
+clsPlanner ..> clsFactory
+clsFactory ..> clsChat
+clsTracker ..> clsPricing
+
+legend bottom
+  Giallo: modificato    Verde: nuovo (CR3)    Azzurro: libreria
+endlegend
+@enduml

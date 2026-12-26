@@ -1,0 +1,30 @@
+@startuml
+title Dashboard di utilizzo (CR3)
+hide footbox
+autonumber
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 17
+skinparam ArrowColor #526477
+skinparam participantBackgroundColor #EDF2F7
+skinparam participantBorderColor #526477
+
+actor "Utente" as seqUser
+participant "Dashboard" as seqDash #D9F0E3
+participant "Statistiche" as seqTracker #D9F0E3
+participant "Memoria di\nVS Code" as seqState
+
+seqUser -> seqDash : apre la dashboard
+seqDash -> seqTracker : chiede lo storico
+seqTracker -> seqState : legge le richieste
+seqState --> seqTracker : al massimo 50
+seqTracker --> seqDash : richieste e totali
+seqDash --> seqUser : mostra i dati
+opt azzeramento
+  seqUser -> seqDash : Reset Statistics
+  seqDash -> seqTracker : cancella lo storico
+  seqTracker -> seqState : salva un elenco vuoto
+  seqDash --> seqUser : mostra i dati aggiornati
+end
+@enduml
