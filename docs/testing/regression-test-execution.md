@@ -82,7 +82,7 @@ Verifica che la strumentazione di `explainCodeCommand.js`, `agent.js` e `llmFact
 | Linting statico dell'intero progetto | `npm run lint` | **`PASS`** (`0 errors`) |
 | Compilazione bundle sviluppo | `npm run compile` | **`PASS`** (`dist/extension.js` generato senza errori) |
 | Compilazione bundle produzione | `npm run package` | **`PASS`** (`dist/extension.js` minificato per rilascio VSIX) |
-| Esecuzione integrale test automatici | `npm test` | **`PASS`** (**37/37 test superati**, `0 fail`) |
+| Esecuzione integrale test automatici | `npm test` | **`PASS`** (**38/38 test superati**, `0 fail`) |
 
 ---
 
@@ -90,4 +90,4 @@ Verifica che la strumentazione di `explainCodeCommand.js`, `agent.js` e `llmFact
 
 L'esecuzione completa della batteria di regressione conferma che:
 1. Tutte le funzionalità originali di TARS (OpenAI cloud, Theory of Mind, retrieval RAG/costrutti, cache delle spiegazioni, decorazioni inline e comandi VS Code) operano senza alcuna degradazione funzionale.
-2. Le tre Change Request (**CR1**, **CR2**, **CR3**) convivono in modo coerente sullo stesso grafo LangGraph, sulla stessa `LLMFactory` e sullo stesso comando `Explain Code`, superando il **100% dei test automatici (37/37)** e di collaudo.
+2. Le tre Change Request (**CR1**, **CR2**, **CR3**) convivono in modo coerente sullo stesso grafo LangGraph, sulla stessa `LLMFactory` e sullo stesso comando `Explain Code`, superando il **100% dei test automatici (38/38)** e di collaudo.

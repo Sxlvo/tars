@@ -88,6 +88,7 @@ Choose your **Provider**:
 | `Flush Tars State` | `tars.flush` | Resets the saved Theory of Mind profile. |
 | `Toggle Decorations` | `tars.toggle-decorations` | Shows or hides inline code explanation decorations. |
 | `Index Project` | `tars.index-project` | Indexes workspace PDF documentation for RAG retrieval. |
+| `Index Retrieve` | `tars.retrieve` | Developer command that runs a fixed sample query against the documentation index. |
 | `Flush DB` | `tars.flushDB` | Clears the local vector store. |
 | `Tars Help` | `tars.help-command` | Displays quick usage help for TARS. |
 
@@ -95,7 +96,7 @@ Choose your **Provider**:
 
 ## 🧪 Testing & Project Documentation
 
-Run the automated lint, build, and test suites (`baseline`, `CR1`, `CR2`, `CR3` — 37 automated checks):
+Run the automated lint, build, and test suites (`baseline`, `CR1`, `CR2`, `CR3` — 38 automated checks):
 
 ```bash
 npm test

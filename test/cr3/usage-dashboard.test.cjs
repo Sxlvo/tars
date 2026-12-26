@@ -412,6 +412,50 @@ test("CR3 - Local Usage Statistics Dashboard, Token Capture, Cost Estimation & R
         assert.ok(history[0].estimatedCostUsd > 0);
     });
 
+    await t.test("reports a clear error and keeps usage when a tool-calling model returns an invalid structured response", async () => {
+        // gpt-4-turbo / gpt-3.5-turbo use tool calling: with includeRaw LangChain yields parsed: null instead of throwing
+        for (const modelName of ["gpt-4-turbo", "gpt-3.5-turbo"]) {
+            for (const invalidArguments of ['{"foo":1}', '{"results":[{"te']) {
+                resetEnv();
+                activeTextEditor = createMultiConstructEditor({ withSelection: true });
+                const ctx = createContext({
+                    tarsConfiguration: { llmName: modelName, llmType: "openai", openaiApiKey: "sk-test-123" },
+                    userMind: { "What is your programming experience level?": "Expert" }
+                });
+                fetchHandler = async () => new Response(JSON.stringify({
+                    id: "chatcmpl-cr3-tool",
+                    object: "chat.completion",
+                    created: 1733500000,
+                    model: modelName,
+                    choices: [{
+                        index: 0,
+                        finish_reason: "tool_calls",
+                        message: {
+                            role: "assistant",
+                            content: null,
+                            tool_calls: [{
+                                id: "call_1",
+                                type: "function",
+                                function: { name: "extract", arguments: invalidArguments }
+                            }]
+                        }
+                    }],
+                    usage: { prompt_tokens: 140, completion_tokens: 15, total_tokens: 155 }
+                }), { status: 200, headers: { "content-type": "application/json" } });
+
+                assert.equal(await explainCodeCommand(ctx), false);
+                assert.ok(errorMessages.some(msg => /does not match the expected explanation format/.test(msg)), errorMessages.join(" | "));
+                assert.ok(!errorMessages.some(msg => /Cannot read properties/.test(msg)));
+
+                const [record] = getUsageHistory(ctx);
+                assert.equal(record.status, "failed");
+                assert.equal(record.llmCalls, 1);
+                assert.equal(record.inputTokens, 140);
+                assert.equal(record.outputTokens, 15);
+            }
+        }
+    });
+
     await t.test("distinguishes requests from fragments, tracks cache hits with 0 LLM calls, and classifies completed / partial / failed", async () => {
         resetEnv();
 

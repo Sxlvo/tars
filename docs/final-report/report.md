@@ -275,7 +275,7 @@ L'intera documentazione di verifica post-intervento ([Issue #7](https://github.c
 | Suite / Fase | Casi Specificati | Automatici (`npm test`) | PASS | FAIL | Note Principali |
 |---|:---:|:---:|:---:|:---:|---|
 | **Before-Change (Baseline M1)** | 25 | 10 + 1 E2E OpenAI | 22 (88%) | 3 | Rilevati bug `eslint dist/`, bug `llmType` e assenza LLM locali |
-| **After-Change + Regressione (M3/M4)** | **46** (17 invariati, 8 aggiornati, 21 nuovi) | **37 subtest automatici** + prove E2E reali | **46 (100%)** | **0** | `0` errori lint, build dev/prod OK, OpenAI + Ollama + LM Studio + Dashboard CR3 validati |
+| **After-Change + Regressione (M3/M4)** | **46** (17 invariati, 8 aggiornati, 21 nuovi) | **38 subtest automatici** + prove E2E reali | **46 (100%)** | **0** | `0` errori lint, build dev/prod OK, OpenAI + Ollama + LM Studio + Dashboard CR3 validati |
 
 ### 7.2 Verifica Puntuale dei Criteri di Accettazione delle Tre Change Request
 

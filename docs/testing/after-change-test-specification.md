@@ -34,8 +34,8 @@ I risultati dell'esecuzione dei test funzionali sulle modifiche e dei test di re
 
 | Stato rispetto alla Baseline | Conteggio | Riferimenti ID |
 |---|:---:|---|
-| **Invariati** (regressione pura) | **19** | `TC-ENV-01`, `TC-ENV-02`, `TC-VSC-01`, `TC-VSC-03`, `TC-CFG-04`, `TC-CFG-05`, `TC-TOM-01..03`, `TC-INT-01..04`, `TC-INT-06..08`, `TC-E2E-01` |
-| **Modificati** (attese aggiornate per CR1/CR2/CR3) | **6** | `TC-ENV-03`, `TC-VSC-02`, `TC-CFG-01`, `TC-CFG-02`, `TC-CFG-03`, `TC-CFG-06`, *(nota: `TC-INT-05` e `TC-E2E-02` vedono aggiornato l'esito di sistema post-CR)* |
+| **Invariati** (regressione pura) | **17** | `TC-ENV-01`, `TC-ENV-02`, `TC-VSC-01`, `TC-VSC-03`, `TC-CFG-04`, `TC-CFG-05`, `TC-TOM-01..03`, `TC-INT-01..04`, `TC-INT-06..08`, `TC-E2E-01` |
+| **Modificati** (attese aggiornate per CR1/CR2/CR3) | **8** | `TC-ENV-03`, `TC-VSC-02`, `TC-CFG-01`, `TC-CFG-02`, `TC-CFG-03`, `TC-CFG-06`, `TC-INT-05`, `TC-E2E-02` |
 | **Eliminati** | **0** | Nessun caso di test della baseline è stato rimosso (la suite storica `test/baseline/baseline.test.js` resta eseguibile a scopo di non-regressione). |
 | **Aggiunti** (nuovi test CR1, CR2, CR3) | **21** | `TC-CR1-01..03` (3), `TC-CR2-01..09` (9), `TC-CR3-01..09` (9) |
 | **Totale Casi Specificati After-Change** | **46** | Copertura completa M1 + CR1 + CR2 + CR3 |
@@ -152,11 +152,11 @@ I risultati dell'esecuzione dei test funzionali sulle modifiche e dei test di re
 - **Procedura**:
   1. Invocare `explainCodeCommand` con risposta JSON valida e `usage: { prompt_tokens: 200, completion_tokens: 50, prompt_tokens_details: { cached_tokens: 40 } }`.
   2. Invocare con `usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }`.
-  3. Invocare con payload non-JSON fuori schema ma `usage: { prompt_tokens: 140, completion_tokens: 15 }`.
+  3. Invocare con payload non-JSON fuori schema, e con tool call non valide di `gpt-4-turbo` e `gpt-3.5-turbo`, ma `usage: { prompt_tokens: 140, completion_tokens: 15 }`.
 - **Risultato Atteso**:
   1. `inputTokens: 200`, `outputTokens: 50`, `cachedInputTokens: 40`, spiegazione invariata.
   2. `inputTokens: 0`, `outputTokens: 0` (non `null`).
-  3. Esito `failed`, ma consumi `inputTokens: 140`, `outputTokens: 15` e relativo costo regolarmente contabilizzati.
+  3. Esito `failed` con messaggio d'errore comprensibile, ma consumi `inputTokens: 140`, `outputTokens: 15` e relativo costo regolarmente contabilizzati.
 
 #### TC-CR3-03: Distinzione tra richieste e frammenti, esiti (`completed`, `partial`, `failed`) e durata media
 - **Obiettivo**: Verificare che un avvio di `Explain Code` con editor attivo produca esattamente **una** voce di richiesta anche su file multi-frammento, classificando correttamente gli esiti, escludendo gli avvii senza editor attivo e calcolando la durata media sulle sole richieste `completed`.

@@ -86585,6 +86585,9 @@ var require_agent2 = __commonJS({
         if (invokeResult.parsingError) {
           throw invokeResult.parsingError;
         }
+        if (invokeResult.parsed === null || invokeResult.parsed === void 0) {
+          throw new Error("The model returned a response that does not match the expected explanation format.");
+        }
         parsedPayload = invokeResult.parsed;
       } else if (invokeResult && typeof invokeResult === "object" && invokeResult.usage_metadata) {
         lcUsage = invokeResult.usage_metadata;

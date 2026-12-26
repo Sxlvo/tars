@@ -81,7 +81,7 @@ Il presente documento riporta gli esiti dell'esecuzione dei casi di test specifi
 | ID | Caso di Test | Evidenza Riscontrata | Stato |
 |---|---|---|:---:|
 | **TC-CR3-01** | Comando `TARS: Show Usage Dashboard` e refresh all'apertura | Comando registrato e invocabile; pannello `"TARS Usage Dashboard"` aggiornato automaticamente ad ogni apertura e su comando `Refresh`. | **`PASS`** |
-| **TC-CR3-02** | Raccolta token su output strutturati, zeri espliciti ed errori schema | Con `@langchain/openai` 0.4.9 e tap HTTP in `llmFactory.js`: catturati `inputTokens: 200`, `outputTokens: 50`, `cachedInputTokens: 40`; preservato `0` esplicito distinto da `null`; catturati `140 in / 15 out` anche su risposta fuori schema (`NOT_VALID_JSON_AT_ALL`). | **`PASS`** |
+| **TC-CR3-02** | Raccolta token su output strutturati, zeri espliciti ed errori schema | Con `@langchain/openai` 0.4.9 e tap HTTP in `llmFactory.js`: catturati `inputTokens: 200`, `outputTokens: 50`, `cachedInputTokens: 40`; preservato `0` esplicito distinto da `null`; catturati `140 in / 15 out` anche su risposta fuori schema (`NOT_VALID_JSON_AT_ALL`) e su tool call non valide di `gpt-4-turbo` e `gpt-3.5-turbo`, segnalate con un messaggio d'errore esplicito. | **`PASS`** |
 | **TC-CR3-03** | Richieste vs frammenti, esiti e durata media completate | Avvio senza editor ignorato; file con 2 funzioni registrato come 1 richiesta con `fragmentsTotal: 2`; verificati stati `completed`, `partial` e `failed`; durata media calcolata esclusivamente sulle richieste `completed` (`(1000 + 3000) / 2 = 2000 ms`, escludendo `partial` da `9000 ms` e `failed` da `500 ms`). | **`PASS`** |
 | **TC-CR3-04** | Esclusione cache delle spiegazioni da chiamate LLM e costi | Richiesta interamente servita dalla cache registrata con `cachedFragments: 2`, `llmCalls: 0`, `inputTokens: 0`, `outputTokens: 0`, `estimatedCostUsd: 0`. | **`PASS`** |
 | **TC-CR3-05** | Calcolo costi stimati, tariffe, modelli locali e totali parziali | Calcolo verificato su `gpt-4o` (`1M in` di cui `400k cached` + `200k out` = `$4.00`); modelli locali marcati `Not applicable (Local)`; consumi o tariffe mancanti marcati `Unavailable`; totale su storico incompleto marcato `(Partial)` con esposizione esplicita della tariffa usata (`openai:gpt-4o`). | **`PASS`** |
@@ -94,7 +94,7 @@ Il presente documento riporta gli esiti dell'esecuzione dei casi di test specifi
 
 ## 6. Log di Esecuzione della Suite Automatizzata Completa
 
-Comando eseguito: `npm test` (include `pretest` con `eslint .` + tutte le 5 suite `node --test`)
+Comando eseguito: `npm test` (include `pretest` con `eslint .` + tutte le 5 suite `node --test`). Suite rieseguita su Linux con Node.js v22 dopo la correzione della gestione delle tool call non valide.
 
 ```text
 > tars@0.0.2 pretest
@@ -109,11 +109,11 @@ Comando eseguito: `npm test` (include `pretest` con `eslint .` + tutte le 5 suit
 ✔ CR1 uses LLMFactory in the OpenAI explanation flow (4 subtests PASS)
 ✔ CR2 - Support for Local Open-Weight LLMs (4 subtests PASS)
 ✔ CR2 regression: provider credentials, validation, first launch, and outcome messages (8 subtests PASS)
-✔ CR3 - Local Usage Statistics Dashboard, Token Capture, Cost Estimation & Regression (8 subtests PASS)
+✔ CR3 - Local Usage Statistics Dashboard, Token Capture, Cost Estimation & Regression (9 subtests PASS)
 
-ℹ tests 37
+ℹ tests 38
 ℹ suites 6
-ℹ pass 37
+ℹ pass 38
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0

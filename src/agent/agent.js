@@ -24,6 +24,10 @@ function extractStructuredPayloadAndUsage(invokeResult, httpUsages, startHttpIdx
         if (invokeResult.parsingError) {
             throw invokeResult.parsingError;
         }
+        // With includeRaw, LangChain reports a failed parse as parsed: null instead of throwing
+        if (invokeResult.parsed === null || invokeResult.parsed === undefined) {
+            throw new Error("The model returned a response that does not match the expected explanation format.");
+        }
         parsedPayload = invokeResult.parsed;
     } else if (invokeResult && typeof invokeResult === "object" && invokeResult.usage_metadata) {
         lcUsage = invokeResult.usage_metadata;
