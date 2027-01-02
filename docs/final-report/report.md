@@ -41,7 +41,7 @@
 Il progetto di manutenzione ed evoluzione software condotto nell'ambito del corso di *Ingegneria del Software – Tecniche Avanzate* ha seguito un processo rigoroso strutturato in quattro Milestone (**M1–M4**):
 1. **M1 — Reverse Engineering & Baseline**: ricostruzione dell'architettura originale tramite viste UML selettive e definizione/esecuzione di una suite di baseline (*Before Change*).
 2. **M2 — Change Request Analysis & Approval**: formalizzazione di tre Change Request (**CR1**, **CR2**, **CR3**) ed esecuzione dell'Impact Analysis formale (identificazione di *Starting Impact Set*, *Ripple Effects* e *Candidate Impact Set*) prima di scrivere codice applicativo.
-3. **M3 — Implementation & Testing**: implementazione incrementale delle tre CR, sviluppo di suite di test automatici unitari/d'integrazione ed esecuzione di prove End-to-End reali su provider cloud e server locali (**Ollama** e **LM Studio**), seguite da testing *After Change* e di *Regressione*.
+3. **M3 — Implementation & Testing**: implementazione incrementale delle tre CR, sviluppo di suite di test automatici unitari/d'integrazione ed esecuzione di prove End-to-End reali su server locali (**Ollama** e **LM Studio**), seguite da testing *After Change* e di *Regressione*.
 4. **M4 — Validation & Final Documentation**: verifica puntuale di tutti i criteri di accettazione, aggiornamento della documentazione utente (`README.md`) e redazione del presente Report Tecnico Finale.
 
 ---
@@ -125,9 +125,87 @@ Il [documento delle Change Request](../ISTA%20-%20Lepore%20Passarelli%20-%20Chan
 
 ## 5. Analisi d'Impatto (SIS, Propagazione e CIS)
 
-Per ciascuna Change Request è stata svolta un'analisi d'impatto formale in Milestone M2 ([Issue #5](https://github.com/Sxlvo/tars/issues/5), [Issue #6](https://github.com/Sxlvo/tars/issues/6), [Issue #10](https://github.com/Sxlvo/tars/issues/10)) prima della relativa implementazione:
+Per ciascuna Change Request è stata svolta un'analisi d'impatto in Milestone M2, prima della relativa implementazione. Questa sezione descrive come si è arrivati ai componenti impattati; i dettagli sono nei tre documenti di analisi.
 
-### 5.1 Sintesi Comparativa di SIS, Ripple Effects e CIS
+| CR | Data dell'analisi | Versione analizzata | Issue |
+|---|---|---|---|
+| **CR1** | 1 dicembre 2026 | `db521d7` | [#5](https://github.com/Sxlvo/tars/issues/5) |
+| **CR2** | 6 dicembre 2026 | `d7d6b28`, con la CR1 integrata | [#6](https://github.com/Sxlvo/tars/issues/6) |
+| **CR3** | 6 dicembre 2026 | `7ecb170`, con la CR1 integrata e prima della CR2 | [#10](https://github.com/Sxlvo/tars/issues/10) |
+
+### 5.1 Processo Seguito
+
+L'analisi è stata manuale, basata sulla lettura del codice e dei test. Per ogni CR sono stati svolti gli stessi passi:
+
+1. **Individuare il punto di partenza (SIS).** Dalla richiesta si ricavano i file che contengono direttamente il comportamento da cambiare.
+2. **Seguire le dipendenze.** A partire dal SIS si segue il percorso dei dati, sia in ingresso (dalla configurazione al modello) sia in uscita (dalla risposta alle decorazioni).
+3. **Cercare gli effetti a catena (ripple effect).** Per ogni componente raggiunto ci si chiede se, dopo la modifica, ciò che riceve e ciò che restituisce restano validi.
+4. **Fermare la propagazione.** Ci si ferma quando l'interfaccia verso il componente successivo resta invariata.
+5. **Definire il CIS.** I componenti raggiunti si dividono in *da modificare* e *da verificare*.
+
+Dopo l'implementazione il CIS è stato confrontato con i file effettivamente modificati (sezione 5.6).
+
+### 5.2 Relazioni tra i Componenti
+
+I diagrammi ricavati dal codice nella [sezione 2.2](#22-viste-uml-di-reverse-engineering-sistema-originale) sono stati la base per seguire le dipendenze: quello dei componenti mostra chi usa chi, quello delle classi il legame diretto tra planner e `ChatOpenAI`, quello di sequenza l'ordine delle chiamate. Il diagramma seguente riassume il percorso dei dati seguito nelle tre analisi.
+
+```mermaid
+flowchart LR
+    CFG["Configurazione"] --> EXP["Explain Code"]
+    EXP --> STA["Stato dell'agente"]
+    STA --> PLN["Planner"]
+    PLN --> FAC["LLMFactory"]
+    PLN -- "spiegazioni" --> EXP
+    EXP --> OUT["Cache e decorazioni"]
+```
+
+Nel sistema originale il collegamento tra planner e `LLMFactory` non era attivo: è quello introdotto dalla CR1.
+
+### 5.3 CR1: dal Planner alla Conversione del Tipo
+
+- **Partenza.** La richiesta riguarda la creazione del client: `agent.js`, che contiene il planner, e `llmFactory.js`, che deve fornire il client.
+- **In ingresso.** La factory sceglie il client in base a `llmType`, che il planner originale ignorava. Risalendo il percorso si trova che la configurazione salva `"openai"`, mentre `explainCodeCommand.js` riconosce solo `"api"` e passa il tipo Ollama. Collegare il planner alla factory senza altre modifiche avrebbe quindi bloccato tutte le configurazioni OpenAI. **Effetto:** anche `explainCodeCommand.js` va modificato.
+- **In uscita.** Il planner restituisce coppie `text` e `description`. Se lo schema resta lo stesso, controllo JSON, cache e decorazioni non cambiano. **La propagazione si ferma qui.**
+- **Solo da verificare.** `configureTarsCommand.js` e `agentState.js`: il valore salvato e i campi dello stato vanno già bene se si corregge la conversione nel comando.
+
+### 5.4 CR2: dalla Configurazione alla Cache
+
+- **Partenza.** `configureTarsCommand.js`, dove l'utente sceglie il server, e `llmFactory.js`, che crea il client.
+- **In ingresso.** L'indirizzo salvato deve arrivare alla factory. Passa da `explainCodeCommand.js`, `agentState.js` e `agent.js`, e nessuno dei tre aveva un campo per trasportarlo. **Effetto:** tutti e tre vanno modificati.
+- **In uscita, il formato.** Un server locale può non accettare lo schema JSON richiesto con `strict: true`. **Effetto:** il planner deve avere un'alternativa che produca lo stesso formato.
+- **In uscita, la cache.** La chiave comprendeva solo codice e profilo: cambiando modello si sarebbe rivista la spiegazione precedente. **Effetto:** cambia la chiave costruita da Explain Code, mentre `cache.js` può restare com'è.
+- **Errori.** Con un server spento il comando proseguiva senza risposta e `extension.js` poteva mostrare «Task Completed!». **Effetto:** `extension.js` entra tra i file da verificare ed eventualmente adeguare.
+- **Arresto.** Il formato delle spiegazioni resta compatibile, quindi decorazioni, questionario e RAG restano fuori dalle modifiche.
+
+### 5.5 CR3: dalla Risposta del Modello alla Dashboard
+
+- **Partenza.** `explainCodeCommand.js`, dove una richiesta inizia e finisce; `agent.js`, che riceve la risposta del modello; `package.json` ed `extension.js`, dove si registra il nuovo comando.
+- **Il percorso dei consumi.** Il planner riceveva la risposta già interpretata, senza il conteggio dei token. Per portarlo alla dashboard serve un campo dedicato in `agentState.js`. **Effetto:** lo stato va modificato, lasciando invariato il campo delle spiegazioni.
+- **La lettura dei token.** Una prova con cinque risposte simulate ha mostrato che `@langchain/openai` 0.4.9 perde gli zeri espliciti e può perdere i consumi se la risposta è fuori schema. **Effetto:** anche `llmFactory.js` è coinvolto, per leggere i consumi prima dell'interpretazione.
+- **Interferenza con la CR2.** Le due CR intervengono sulla stessa factory e sullo stesso flusso. L'analisi ha quindi previsto di coordinarne l'interfaccia.
+- **Parti nuove.** Storico, tariffe e dashboard non esistevano e diventano tre moduli separati.
+- **Arresto.** La dashboard legge solo lo storico. Cache, decorazioni, configurazione, RAG e Theory of Mind sono da verificare, non da modificare.
+
+### 5.6 Risultato: Componenti Previsti e Modificati
+
+**SIS** = punto di partenza; **M** = previsto da modificare; **V** = previsto solo da verificare; **–** = fuori dal CIS. Il segno ✔ indica i file poi modificati davvero.
+
+| Componente | CR1 | CR2 | CR3 |
+|---|:---:|:---:|:---:|
+| `src/agent/agent.js` | SIS, M ✔ | M ✔ | SIS, M ✔ |
+| `src/agent/llmFactory.js` | SIS, V ✔ | SIS, M ✔ | M ✔ |
+| `src/commands/explainCodeCommand.js` | M ✔ | M ✔ | SIS, M ✔ |
+| `src/agent/agentState.js` | V | M ✔ | M ✔ |
+| `src/commands/configureTarsCommand.js` | V | SIS, M ✔ | V |
+| `extension.js` | – | V ✔ | SIS, M ✔ |
+| `package.json` (comandi) | – | – | SIS, M ✔ |
+| `src/utils/cache.js`, `src/utils/extensionUtils.js` | – | V | V |
+| RAG e Theory of Mind | – | – | V |
+| Storico, tariffe e dashboard (nuovi) | – | – | M ✔ |
+
+Nessun file applicativo modificato era fuori dal CIS. Due file previsti solo da verificare sono stati modificati: `llmFactory.js` nella CR1, per il nome errato di un pacchetto, ed `extension.js` nella CR2, per la notifica finale.
+
+### 5.7 Sintesi Comparativa di SIS, Ripple Effects e CIS
 
 | CR | Documento d'Analisi | Starting Impact Set (SIS) | Principali Ripple Effects Individuati | Candidate Impact Set (CIS) |
 |---|---|---|---|---|
@@ -208,10 +286,12 @@ L'intera documentazione di verifica post-intervento ([Issue #7](https://github.c
 
 ### 7.1 Confronto Risultati Test Prima e Dopo le Modifiche
 
-| Suite / Fase | Casi Specificati | Automatici (`npm test`) | PASS | FAIL | Note Principali |
-|---|:---:|:---:|:---:|:---:|---|
-| **Before-Change (Baseline M1)** | 25 | 10 + 1 E2E OpenAI | 22 (88%) | 3 | Rilevati bug `eslint dist/`, bug `llmType` e assenza LLM locali |
-| **After-Change + Regressione (M3/M4)** | **46** (17 invariati, 8 aggiornati, 21 nuovi) | **38 subtest automatici** + prove E2E reali | **46 (100%)** | **0** | `0` errori lint, build dev/prod OK, OpenAI + Ollama + LM Studio + Dashboard CR3 validati |
+| Suite / Fase | Casi Specificati | Automatici (`npm test`) | PASS | FAIL | Non eseguiti | Note Principali |
+|---|:---:|:---:|:---:|:---:|:---:|---|
+| **Before-Change (Baseline M1)** | 25 | 10 + 1 E2E OpenAI | 22 (88%) | 3 | 0 | Rilevati bug `eslint dist/`, bug `llmType` e assenza LLM locali |
+| **After-Change + Regressione (M3/M4)** | **46** (17 invariati, 8 aggiornati, 21 nuovi) | **38 test automatici**, prove in VS Code e prove con modelli locali | **44** | **1** | **1** | `0` errori lint, build dev/prod OK. `FAIL`: `TC-CFG-04`, difetto già presente nel codice originale. Non eseguito: `TC-E2E-01`, prova reale con OpenAI |
+
+Dei 44 `PASS`, 42 sono verificati sulla versione finale. `TC-E2E-02` e `TC-CR2-09`, con Ollama e LM Studio, sono stati eseguiti dopo la CR2 e non ripetuti dopo la CR3. I 17 casi invariati sono elencati uno per uno nel [report di regressione](../testing/regression-test-execution.md).
 
 **Prove con modelli reali.** Le esecuzioni documentate risalgono al 18 ottobre per OpenAI, sulla baseline, e all'8 dicembre per Ollama e LM Studio, sul commit `d82ecc6`. La ripetizione sulla versione finale va registrata nella [sezione 7 del Test Plan](../testing/test-plan.md#7-procedura-e-criteri).
 
@@ -221,7 +301,7 @@ L'intera documentazione di verifica post-intervento ([Issue #7](https://github.c
 - [x] Il planner non inizializza più `ChatOpenAI` direttamente (`src/agent/agent.js`).
 - [x] L'inizializzazione dei client LLM è centralizzata in `LLMFactory.createLLM` (`src/agent/llmFactory.js`).
 - [x] Le funzionalità OpenAI esistenti e la compatibilità con gli output strutturati restano invariate (`test/cr1/llm-factory.test.cjs`).
-- [x] Tutti i test pertinenti e di regressione passano.
+- [x] Tutti i test automatici pertinenti e di regressione passano. La prova reale con OpenAI (`TC-E2E-01`) è da ripetere sulla versione finale.
 
 #### Validazione CR2 ([Issue #2](https://github.com/Sxlvo/tars/issues/2))
 - [x] TARS si connette a server LLM locali compatibili con OpenAI (**validato realmente con Ollama su `localhost:11434/v1` e LM Studio su `127.0.0.1:1234/v1`**).
@@ -296,6 +376,7 @@ I periodi derivano dalle date di commit, issue e documenti: indicano quando il l
 | Una spiegazione estranea al codice poteva essere salvata in cache. | Originale | Commit di correzione | `890e54a` |
 | LangChain perde gli zeri espliciti e i consumi delle risposte fuori schema. | Libreria `@langchain/openai` 0.4.9 | Prova simulata nell'analisi della CR3 | CR3, lettura di `usage` dalla risposta HTTP |
 | Una risposta strutturata non valida produce un errore interno incomprensibile. | Prima versione della CR3 | Controllo finale | `9e99cee`, messaggio esplicito e test |
+| `Show Tars Config` scrive la configurazione solo nella console di debug: l'utente non vede alcun messaggio. | Originale | Regressione, `TC-CFG-04` | Aperto |
 
 **Problema aperto.** TARS chiede fino a 10.000 token di risposta. GPT-4 Turbo e GPT-3.5 Turbo ne accettano al massimo 4.096, quindi è probabile che rifiutino la richiesta. Il limite era già nel codice originale e il caso non è stato provato con una chiave reale.
 

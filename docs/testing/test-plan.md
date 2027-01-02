@@ -71,7 +71,7 @@ La copertura è una misura di controllo, non una soglia fissata in anticipo. Mis
 | `llmFactory.js` | 73,13% | 94,44% | 80,00% |
 | `agent.js` | 72,16% | 62,26% | 71,43% |
 
-In `agent.js` e `llmFactory.js` parte del codice scoperto è inattivo: il ciclo di critica e la vecchia inizializzazione di Ollama. Il totale non comprende `cache.js` e `constructsRetriever.js`, che le suite sostituiscono con versioni simulate. Questi due moduli sono quindi verificati solo dalle prove manuali: in particolare, `TC-INT-08` sulla cache non ha un test automatico corrispondente.
+In `agent.js` e `llmFactory.js` parte del codice scoperto è inattivo: il ciclo di critica e la vecchia inizializzazione di Ollama. Il totale non comprende `cache.js` e `constructsRetriever.js`, che le suite sostituiscono con versioni simulate. Questi due moduli sono quindi verificati solo dalle prove manuali: in particolare, `TC-INT-08` sulla cache non fa parte di `npm test` ed è stato eseguito a parte, come riportato nel [report di regressione](regression-test-execution.md#23-verbale).
 
 ```bash
 node --test --experimental-test-coverage \

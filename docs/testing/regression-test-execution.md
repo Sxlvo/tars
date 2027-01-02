@@ -7,51 +7,97 @@
 **Riferimento GitHub**: Issue #7 (*After Change – Test Specification, Execution & Regression*)  
 **Confronto**: Baseline (`6070062`) $\rightarrow$ Sistema Finale post-CR1, CR2 e CR3  
 **Autori**: Salvatore Lepore, Salvador Davide Passarelli  
-**Data**: 26 Dicembre 2026  
+**Data**: 26 Dicembre 2026; casi invariati rieseguiti il 2 Gennaio 2027  
 
 ---
 
 ## 1. Obiettivo del Testing di Regressione
 
-Il testing di regressione ha l'obiettivo di dimostrare che l'integrazione sequenziale di:
+Il testing di regressione ha l'obiettivo di verificare che l'integrazione sequenziale di:
 - **CR1** (*Centralizzazione dell'inizializzazione dei client LLM tramite `LLMFactory`*),
 - **CR2** (*Supporto ai modelli open-weight locali tramite endpoint OpenAI-compatible*),
 - **CR3** (*Dashboard locale delle statistiche di utilizzo, token e stima costi*),
 
-**non ha introdotto regressioni** sulle funzionalità preesistenti di TARS (compilazione, attivazione VS Code, flusso OpenAI cloud, Theory of Mind, RAG/costrutti, cache delle spiegazioni e rendering delle decorazioni inline) e che ciascuna CR successiva ha preservato integralmente le garanzie introdotte dalle CR precedenti.
+**non abbia introdotto regressioni** sulle funzionalità preesistenti di TARS (compilazione, attivazione VS Code, flusso OpenAI cloud, Theory of Mind, RAG/costrutti, cache delle spiegazioni e rendering delle decorazioni inline) e che ciascuna CR successiva abbia preservato le garanzie introdotte dalle CR precedenti.
 
 ---
 
-## 2. Confronto Sintetico Before-Change vs After-Change
+## 2. Esecuzione dei Casi Invariati
 
-| Categoria Baseline | Before-Change (`6070062`) | After-Change (Post CR1+CR2+CR3) | Variazione / Note di Regressione |
+I 17 casi sono quelli classificati come invariati nella [specifica after change, sezione 2.1](after-change-test-specification.md#21-riepilogo-numerico-evoluzione-test-suite). Procedura e risultato atteso sono nella [specifica before change](before-change-test-specification.md).
+
+### 2.1 Ambiente
+
+| | |
+|---|---|
+| **Data** | 2 gennaio 2027 |
+| **Versione** | commit `4035026`. Il codice è quello di `9e99cee`: i commit successivi cambiano solo la documentazione |
+| **Sistema** | Linux x64, Node.js v22.24.0, npm 10.9.9 |
+| **VS Code** | code-server 4.151.0 (VS Code 1.151.0 nel browser), con `misc/tars-0.0.2.vsix` installato. Comandi e pagine azionati da uno script |
+
+Il bundle contenuto nel `.vsix` è identico a quello prodotto da `npm run package` sulla versione provata.
+
+### 2.2 Criterio per gli Esiti
+
+- **PASS**: l'obiettivo del caso è raggiunto. Se un messaggio è diverso da quello scritto nella specifica, la differenza è indicata.
+- **FAIL**: l'obiettivo non è raggiunto.
+- **NON ESEGUITO**: manca una prova sulla versione finale.
+
+### 2.3 Verbale
+
+| ID | Caso | Come è stato eseguito | Risultato ottenuto | Esito |
+|---|---|---|---|:---:|
+| **TC-ENV-01** | Installazione delle dipendenze | `npm ci` | Codice di uscita 0, 680 pacchetti installati. | **`PASS`** |
+| **TC-ENV-02** | Compilazione | `npm run compile` | Codice di uscita 0, `dist/extension.js` generato. | **`PASS`** |
+| **TC-VSC-01** | Attivazione dell'estensione | VS Code nel browser, estensione installata dal `.vsix` invece che avviata con `F5` | Estensione attivata al primo comando, senza errori. | **`PASS`** |
+| **TC-VSC-03** | Ricerca di `Explain Code` nella Command Palette | VS Code nel browser | Il comando compare cercando `Explain Code`. Non compare cercando `TARS`, come nella baseline. | **`PASS`** |
+| **TC-CFG-04** | Visualizzazione della configurazione | VS Code nel browser, configurazione `gpt-4o` salvata | Nessuna finestra informativa. Modello, tipo e chiave mascherata compaiono solo nella console di debug. | **`FAIL`** |
+| **TC-CFG-05** | Cancellazione della configurazione | VS Code nel browser | Configurazione eliminata; la lettura successiva mostra `No TARS configuration found`. Messaggio ottenuto: `TARS configuration cleared`. | **`PASS`** (1) |
+| **TC-TOM-01** | Apertura del questionario | VS Code nel browser | Pagina aperta con tutte le 7 domande. | **`PASS`** |
+| **TC-TOM-02** | Salvataggio del profilo | VS Code nel browser | Risposte salvate e rilette con `Log User Mind`. Messaggio ottenuto: `Configuration saved successfully!`. | **`PASS`** (1) |
+| **TC-TOM-03** | Visualizzazione e cancellazione del profilo | VS Code nel browser | `Log User Mind` mostra il profilo; dopo `Flush Tars State` risponde `No user profile found.`. La cancellazione non mostra alcuna notifica. | **`PASS`** (1) |
+| **TC-INT-01** | Client OpenAI dalla factory | `npm test`, suite baseline | `ChatOpenAI` con `gpt-4o`, `temperature: 0`, `maxTokens: 10000`. | **`PASS`** |
+| **TC-INT-02** | Client DeepSeek dalla factory | `npm test`, suite baseline | `ChatOpenAI` con `deepseek-chat`, `maxTokens: 1000`. | **`PASS`** |
+| **TC-INT-03** | Vecchio tipo Ollama nella factory | `npm test`, suite baseline | Eccezione `No valid LLM type provided.`, come previsto. | **`PASS`** |
+| **TC-INT-04** | Tipo di modello sconosciuto | `npm test`, suite baseline | Eccezione `No valid LLM type provided.`, come previsto. | **`PASS`** |
+| **TC-INT-06** | Nodi del grafo | `npm test`, suite baseline | Solo `plannerNode` e `syntaxCheck`. | **`PASS`** |
+| **TC-INT-07** | Funzioni di utilità | `npm test`, suite baseline (`07a`, `07b`, `07c`) | Le tre funzioni danno i risultati attesi. | **`PASS`** |
+| **TC-INT-08** | Cache delle spiegazioni | Script dedicato su una copia di `src/utils/cache.js`; il caso non fa parte di `npm test` | Spiegazione salvata e riletta; chiave SHA-256 corretta nel file JSON; dato ancora presente dopo aver ricaricato il modulo. | **`PASS`** |
+| **TC-E2E-01** | Spiegazione con OpenAI reale | Richiede una chiave OpenAI con credito | L'unica esecuzione documentata è del 18 ottobre 2026 sulla baseline (`6070062`). | **`NON ESEGUITO`** |
+| **Totale** | **17 casi** | | | **15 PASS, 1 FAIL, 1 non eseguito** |
+
+(1) Obiettivo raggiunto, ma il messaggio è diverso da quello indicato nella specifica o assente.
+
+### 2.4 Osservazioni
+
+**Nessuna differenza rilevata rispetto al codice originale.** Le differenze in `TC-CFG-04`, `TC-CFG-05`, `TC-TOM-02` e `TC-TOM-03` non sono regressioni. Nel commit della baseline `6070062` il codice mostra gli stessi messaggi, e in `TC-CFG-04` scrive già solo nella console. Il [verbale before change](before-change-test-execution.md) riporta invece i messaggi attesi: su questi quattro casi non coincide con il codice.
+
+**TC-E2E-01.** Il percorso OpenAI è coperto sulla versione finale dai test automatici con risposte simulate (sezione 3.2). La prova reale si ripete con `node test/baseline/e2e_openai.test.js` e si registra nella [sezione 7 del Test Plan](test-plan.md#7-procedura-e-criteri).
+
+### 2.5 Confronto con la Baseline
+
+La tabella riguarda tutti i 25 casi della baseline: i 17 invariati e gli 8 modificati, verbalizzati in [`after-change-test-execution.md`](after-change-test-execution.md).
+
+| Categoria | Before change (`6070062`) | After change | Note |
 |---|:---:|:---:|---|
-| **TC-ENV (Ambiente & Build)** | 2 PASS / 1 FAIL | **3 PASS / 0 FAIL** | Preservati `npm ci` e `npm run compile`; risolto il fallimento di `npm run lint` (`0 errors`). |
-| **TC-VSC (Lifecycle & Comandi)** | 3 PASS / 0 FAIL | **3 PASS / 0 FAIL** | Tutti i 12 comandi originali preservati + 1 nuovo comando `tars.show-usage-dashboard`. |
-| **TC-CFG (Configurazione & Stato)** | 5 PASS / 1 FAIL | **6 PASS / 0 FAIL** | Configurazioni OpenAI preesistenti pienamente retrocompatibili; risolto il bug `llmType`. |
-| **TC-TOM (Theory of Mind)** | 3 PASS / 0 FAIL | **3 PASS / 0 FAIL** | Nessuna regressione su questionario ToM, salvataggio, log e flush di `userMind`. |
-| **TC-INT (Factory, Grafo, Utils, Cache)** | 8 PASS / 0 FAIL | **8 PASS / 0 FAIL** | Topologia grafo (`plannerNode` $\rightarrow$ `syntaxCheck`), `agentUtils` e `cache.js` invariati e funzionanti. |
-| **TC-E2E (Flusso End-to-End)** | 1 PASS / 1 FAIL | **2 PASS / 0 FAIL** | Flusso OpenAI cloud preservato; aggiunto supporto completo a Ollama e LM Studio. |
-| **TOTALE BASELINE (25 casi)** | **22 PASS / 3 FAIL (88%)** | **25 PASS / 0 FAIL (100%)** | **0 regressioni introdotte; 3 limiti/difetti preesistenti risolti.** |
+| **TC-ENV** | 2 PASS, 1 FAIL | 3 PASS | Risolto il fallimento di `npm run lint`. |
+| **TC-VSC** | 3 PASS | 3 PASS | Ai 12 comandi originali si aggiunge la dashboard. |
+| **TC-CFG** | 5 PASS, 1 FAIL | 5 PASS, 1 FAIL | Risolto `TC-CFG-06`. `TC-CFG-04` fallisce per un difetto già presente nella baseline, dove era stato segnato `PASS`. |
+| **TC-TOM** | 3 PASS | 3 PASS | `tomCommand.js` non è cambiato. |
+| **TC-INT** | 8 PASS | 8 PASS | `agentUtils.js` e `cache.js` non sono cambiati. |
+| **TC-E2E** | 1 PASS, 1 FAIL | 1 PASS, 1 non eseguito | `TC-E2E-02` superato l'8 dicembre sul commit `d82ecc6`, prima della CR3. `TC-E2E-01` da ripetere. |
+| **Totale (25 casi)** | **22 PASS, 3 FAIL** | **23 PASS, 1 FAIL, 1 non eseguito** | Nessuna regressione rilevata nei casi eseguiti. |
 
 ---
 
-## 3. Matrice Analitica di Non-Regressione per Sottosistema
+## 3. Verifiche di Regressione con i Test Automatici
 
-### 3.1 Regressione sulla Suite Originale di Baseline (`test/baseline/baseline.test.js`)
+### 3.1 Suite Originale di Baseline (`test/baseline/baseline.test.js`)
 
-La suite storica scritta in Milestone M1 è stata mantenuta intatta senza alterarne le asserzioni ed eseguita sul codice finale post-CR3:
+La suite scritta in Milestone M1 è eseguita sul codice finale senza modifiche alle asserzioni: 10 test superati su 10. Oltre ai casi invariati della sezione 2.3, comprende:
 
-| Test Suite / Caso | Oggetto della Verifica di Non-Regressione | Esito |
-|---|---|---|
-| `TC-INT-01` | `LLMFactory.createLLM(LLMType.OPENAI, 'gpt-4o', ...)` continua a restituire `ChatOpenAI` con `maxTokens: 10000` e `temperature: 0`. | **`PASS`** |
-| `TC-INT-02` | `LLMFactory.createLLM(LLMType.DEEPSEEK, ...)` preserva il ramo DeepSeek con `maxTokens: 1000`. | **`PASS`** |
-| `TC-INT-03` | `LLMType.OLLAMA` (vecchio ramo nativo non OpenAI-compatible) mantiene l'eccezione controllata prevista. | **`PASS`** |
-| `TC-INT-04` | Tipi LLM sconosciuti continuano a sollevare `Error("No valid LLM type provided.")`. | **`PASS`** |
-| `TC-INT-05` | `LLMFactory.createLLM.length` rimane `3` grazie al parametro opzionale `options = {}` e all'uso di `AsyncLocalStorage` per il tap HTTP di CR3. | **`PASS`** |
-| `TC-INT-06` | Il grafo LangGraph mantiene esattamente i nodi attivi `['plannerNode', 'syntaxCheck']`, senza riattivazioni accidentali di `critiqueNode`. | **`PASS`** |
-| `TC-INT-07a/b/c` | `doubleBraces`, `cleanLLMAnswer` ed `extractUsedConstructs` producono gli stessi output della baseline. | **`PASS`** |
-| `TC-INT-08` | `src/utils/cache.js` continua a leggere/scrivere correttamente tramite hash SHA-256 senza essere alterato dall'azzeramento delle statistiche CR3. | **`PASS`** |
+- `TC-INT-05`: `LLMFactory.createLLM.length` resta `3` grazie al parametro opzionale `options = {}`.
+- `TC-CFG-06`: il test storico dimostra il difetto originale con un'espressione scritta nel test stesso. Il suo superamento non prova la correzione, che è verificata dalla suite CR1.
 
 ### 3.2 Regressione Incrociata CR1 $\leftarrow$ CR2 e CR3 (`test/cr1/llm-factory.test.cjs`)
 
@@ -88,6 +134,6 @@ Verifica che la strumentazione di `explainCodeCommand.js`, `agent.js` e `llmFact
 
 ## 4. Conclusioni
 
-L'esecuzione completa della batteria di regressione conferma che:
-1. Tutte le funzionalità originali di TARS (OpenAI cloud, Theory of Mind, retrieval RAG/costrutti, cache delle spiegazioni, decorazioni inline e comandi VS Code) operano senza alcuna degradazione funzionale.
-2. Le tre Change Request (**CR1**, **CR2**, **CR3**) convivono in modo coerente sullo stesso grafo LangGraph, sulla stessa `LLMFactory` e sullo stesso comando `Explain Code`, superando il **100% dei test automatici (38/38)** e di collaudo.
+1. Dei 17 casi invariati, 15 sono superati, 1 fallisce per un difetto già presente nel codice originale (`TC-CFG-04`) e 1 non è stato eseguito sulla versione finale (`TC-E2E-01`).
+2. Nei casi eseguiti non sono emerse regressioni dovute a CR1, CR2 o CR3. Tutti i 38 test automatici sono superati.
+3. Per completare la regressione resta la prova reale con OpenAI. Sono da ripetere dopo la CR3 anche quelle con Ollama e LM Studio, che riguardano i casi modificati e aggiunti.

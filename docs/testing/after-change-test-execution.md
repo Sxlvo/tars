@@ -13,7 +13,7 @@
 - **Runtime**: Node.js v24.x, npm v10.x
 - **Host Applicativo**: Visual Studio Code v1.97+ (Extension Development Host)
 - **Framework di Test**: Node.js Test Runner (`node --test`)
-- **Runtimes LLM E2E**: OpenAI Cloud API (`gpt-4o`), Ollama (`http://localhost:11434/v1`, `qwen2.5-coder:3b`), LM Studio (`http://127.0.0.1:1234/v1`, `qwen2.5-coder-3b-instruct-mlx`)
+- **Runtimes LLM E2E** (8 dicembre 2026, commit `d82ecc6`): Ollama (`http://localhost:11434/v1`, `qwen2.5-coder:3b`), LM Studio (`http://127.0.0.1:1234/v1`, `qwen2.5-coder-3b-instruct-mlx`)
 
 ---
 
@@ -31,7 +31,9 @@ Il presente documento riporta gli esiti dell'esecuzione dei casi di test specifi
 | **CR3 — Usage Statistics Dashboard (`TC-CR3`)** | 9 | 9 | 0 | 0 | 100% superati (token, costi, grafici, privacy, 50 record, persistenza e reset) |
 | **TOTALE VERIFICHE AFTER-CHANGE** | **29** | **29** | **0** | **0** | **Percentuale di successo: 100% (29/29 PASS)** |
 
-*(I restanti 17 casi invariati della baseline sono rendicontati in dettaglio nel documento dedicato [`regression-test-execution.md`](regression-test-execution.md), anch'essi tutti superati al 100%).*
+*(I restanti 17 casi invariati della baseline sono rendicontati in dettaglio nel documento dedicato [`regression-test-execution.md`](regression-test-execution.md): 15 superati, 1 fallito per un difetto già presente nel codice originale e 1 non eseguito sulla versione finale).*
+
+**Prove con modelli locali.** `TC-E2E-02` e `TC-CR2-09` sono stati eseguiti l'8 dicembre 2026 sul commit `d82ecc6`, dopo la CR2 e prima della CR3. Non sono stati ripetuti sulla versione finale; gli altri 27 casi sì.
 
 ---
 
@@ -46,7 +48,7 @@ Il presente documento riporta gli esiti dell'esecuzione dei casi di test specifi
 | **TC-CFG-03** | Persistenza configurazione con credenziali separate | `tarsConfiguration` salva `openaiApiKey` e `localApiKey` in campi distinti in `context.globalState`, preservandoli nel cambio provider. | **`PASS`** |
 | **TC-CFG-06** | Coerenza risoluzione `llmType` | `explainCodeCommand.js` risolve `"local"` in `LLMType.LOCAL` e `"openai"` / `"api"` in `LLMType.OPENAI`, eliminando il disallineamento originale. | **`PASS`** |
 | **TC-INT-05** | Estensione retrocompatibile `LLMFactory.createLLM` | `createLLM(llmType, modelName, apiKey, options = {})` preserva l'arità `3` per compatibilità, supportando `options.endpointUrl` e il tap `AsyncLocalStorage` dei consumi HTTP. | **`PASS`** |
-| **TC-E2E-02** | Esecuzione E2E con LLM Locali (Ollama & LM Studio) | Connessione e generazione spiegazioni JSON validate con successo sia su **Ollama** (`2938 ms`) sia su **LM Studio** (`5834 ms`). | **`PASS`** |
+| **TC-E2E-02** | Esecuzione E2E con LLM Locali (Ollama & LM Studio) | Connessione e generazione spiegazioni JSON validate con successo sia su **Ollama** (`2938 ms`) sia su **LM Studio** (`5834 ms`), sul commit `d82ecc6`. | **`PASS`** |
 
 ---
 
@@ -72,7 +74,7 @@ Il presente documento riporta gli esiti dell'esecuzione dei casi di test specifi
 | **TC-CR2-06** | Prompt di sicurezza per chiavi legacy locali | Mostra dialogo modale prima di usare una `apiKey` legacy non verificata in modalità locale (`Use as Local Key` / `Clear Key` / `Reconfigure TARS`). | **`PASS`** |
 | **TC-CR2-07** | Semantica di `"Task Completed!"` e primo avvio | Primo avvio apre `Configure TARS` senza errori spurii; `"Task Completed!"` emesso solo a spiegazione completata, mai su errori di rete/URL/editor/output vuoto. | **`PASS`** |
 | **TC-CR2-08** | Isolamento cache per modello/endpoint e filtro match | Risposte allucinate rifiutate e rimpiazzate se presenti nella vecchia cache; risposte parziali mostrano le sole decorazioni valide con warning senza essere salvate in cache. | **`PASS`** |
-| **TC-CR2-09** | Collaudo E2E reale con Ollama e LM Studio | **Ollama** (`http://localhost:11434/v1`, `qwen2.5-coder:3b`, senza API key): `PASS` in `2938 ms` + verifica visuale in VS Code Extension Development Host.<br>**LM Studio** (`http://127.0.0.1:1234/v1`, `qwen2.5-coder-3b-instruct-mlx`): `PASS` in `5834 ms`. | **`PASS`** |
+| **TC-CR2-09** | Collaudo E2E reale con Ollama e LM Studio | **Ollama** (`http://localhost:11434/v1`, `qwen2.5-coder:3b`, senza API key): `PASS` in `2938 ms` + verifica visuale in VS Code Extension Development Host.<br>**LM Studio** (`http://127.0.0.1:1234/v1`, `qwen2.5-coder-3b-instruct-mlx`): `PASS` in `5834 ms`.<br>Commit `d82ecc6`, 8 dicembre 2026. | **`PASS`** |
 
 ---
 
